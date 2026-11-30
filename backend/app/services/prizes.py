@@ -1,4 +1,4 @@
-"""Редактирование призов колеса — общее для бота клуба и пульта.
+"""Редактирование призов клуба (один список на все игры) — общее для бота клуба и пульта.
 
 Все операции ищут приз только внутри переданного клуба. Изменения действуют на новые спины:
 в выданном промокоде уже лежит копия названия и своя дата окончания.
@@ -9,10 +9,10 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import MAX_BIGINT, Club, GameType, PrizeOption
+from app.models import MAX_BIGINT, Club, PrizeOption
 from app.services import clubs
 
-# Редкость приза для гостя — по его доле среди призов игры. Самих шансов гость не видит.
+# Редкость приза для гостя — по его доле среди призов клуба. Самих шансов гость не видит.
 LEGENDARY_SHARE = 0.05  # до 5% — красный, «очень редкий»
 RARE_SHARE = 0.20       # до 20% — синий, «редкий»; дальше зелёный, «обычный»
 RARITY_TITLES = {"legendary": "очень редкий", "rare": "редкий", "common": "обычный", "empty": "пусто"}
@@ -114,7 +114,7 @@ def chance(prize: PrizeOption, prizes: list[PrizeOption]) -> str:
 def warnings(prizes: list[PrizeOption]) -> list[str]:
     playable = [p for p in prizes if p.weight > 0]
     if not playable:
-        return ["⛔ Нет ни одного приза: игра не работает."]
+        return ["⛔ Нет ни одного приза: игры не работают."]
     notes = []
     if all(p.is_empty for p in playable):
         notes.append("⛔ Нет призов с промокодом: гости ничего не выиграют.")
@@ -149,12 +149,12 @@ async def get_active(db: AsyncSession, club: Club, prize_id: int) -> PrizeOption
 
 async def create(
     db: AsyncSession, club: Club, emoji: str | None, title: str, weight: int,
-    is_empty: bool, ttl_days: int = DEFAULT_TTL_DAYS, game: GameType = GameType.WHEEL,
+    is_empty: bool, ttl_days: int = DEFAULT_TTL_DAYS,
 ) -> tuple[PrizeOption, str]:
     await _lock_club(db, club)
-    if len(await clubs.active_prizes(db, club, game)) >= MAX_SECTORS:
-        raise PrizeError(f"В игре максимум {MAX_SECTORS} призов. Сначала выключите лишний.")
-    prize = await clubs.add_prize(db, club, title, weight, emoji, is_empty=is_empty, ttl_days=ttl_days, game=game)
+    if len(await clubs.active_prizes(db, club)) >= MAX_SECTORS:
+        raise PrizeError(f"В клубе максимум {MAX_SECTORS} призов. Сначала выключите лишний.")
+    prize = await clubs.add_prize(db, club, title, weight, emoji, is_empty=is_empty, ttl_days=ttl_days)
     kind = "пустой сектор" if is_empty else f"приз, срок {ttl_days} дн."
     return prize, f"добавлен «{label(prize)}» ({kind}), шанс {weight}"
 
@@ -175,7 +175,7 @@ async def set_weight(db: AsyncSession, club: Club, prize_id: int, text: str) -> 
     prize = await get_active(db, club, prize_id)
     before, prize.weight = prize.weight, weight
     await db.flush()
-    return prize, f"«{label(prize)}»: шанс {before} → {weight} ({chance(prize, await clubs.active_prizes(db, club, prize.game_type))})"
+    return prize, f"«{label(prize)}»: шанс {before} → {weight} ({chance(prize, await clubs.active_prizes(db, club))})"
 
 
 async def set_ttl(db: AsyncSession, club: Club, prize_id: int, text: str) -> tuple[PrizeOption, str]:
@@ -193,10 +193,10 @@ async def disable(db: AsyncSession, club: Club, prize_id: int) -> tuple[PrizeOpt
     """Выключает сектор. Строка остаётся: на неё ссылаются прошлые игры и промокоды."""
     await _lock_club(db, club)
     prize = await get_active(db, club, prize_id)
-    rest = [p for p in await clubs.active_prizes(db, club, prize.game_type) if p.id != prize.id and p.weight > 0]
+    rest = [p for p in await clubs.active_prizes(db, club) if p.id != prize.id and p.weight > 0]
     if prize.weight > 0:
         if not rest:
-            raise PrizeError("Нельзя выключить последний приз игры: она останется пустой.")
+            raise PrizeError("Нельзя выключить последний приз: играм нечего будет разыгрывать.")
         if not prize.is_empty and all(p.is_empty for p in rest):
             raise PrizeError("Нельзя выключить последний приз с промокодом: останутся только пустые.")
     prize.active = False

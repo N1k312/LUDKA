@@ -140,10 +140,10 @@ async def test_full_club_onboarding_through_buttons(session, pbot):
     # 6. Правила и лимит
     await pbot.send(nav("rules", club.id))
     await pbot.send(say("Крутить можно раз в неделю."))
-    await pbot.send(nav("game_cd", club.id, 60 * 10))
+    await pbot.send(nav("cooldown", club.id, 60))
     await session.refresh(club)
     assert club.rules_text == "Крутить можно раз в неделю."
-    assert (await session.get(GameConfig, (club.id, "wheel"))).cooldown_seconds == 60
+    assert (await session.get(Club, club.id)).cooldown_seconds == 60
 
     # 7. QR для кассы — файлом
     await pbot.send(nav("qr", club.id))
@@ -178,7 +178,7 @@ async def test_removed_prize_is_deactivated_not_deleted(session, pbot):
     await pbot.send(say("10"))
     await pbot.send(nav("prize_kind", club.id, 0))
     prize = await session.scalar(select(PrizeOption).where(PrizeOption.club_id == club.id))
-    session.add(PrizeOption(club_id=club.id, game_type="wheel", title="Второй приз", weight=10))  # последний нельзя
+    session.add(PrizeOption(club_id=club.id, title="Второй приз", weight=10))  # последний нельзя
     await session.flush()
 
     await pbot.send(nav("prize_del", club.id, prize.id))

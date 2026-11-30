@@ -72,8 +72,8 @@ async def test_card_after_redemption_and_next_spin(session, telegram, client):
     await bot.send(callback_update(f"{GUEST_CARD}{guest_id}:0", user_id=ADMIN))
     available = bot.edited()[-1].text
 
-    assert "получено 1" in blocked and "Можно играть: Колесо — сейчас" not in blocked
-    assert "Можно играть: Колесо — сейчас" in available
+    assert "получено 1" in blocked and "Можно играть: сейчас" not in blocked
+    assert "Можно играть: сейчас" in available
 
 
 async def test_pagination(session, telegram, client):

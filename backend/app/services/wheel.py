@@ -1,6 +1,7 @@
 """Игры клуба: колесо, стаканчики, кейс. Результат определяет только сервер, криптостойким генератором.
 
-У каждой игры свои призы (prize_options.game_type), лимит и выключатель (games_config).
+Призы (prize_options) и лимит (clubs.cooldown_seconds) — общие для всех игр клуба: сыграл в любую
+игру — остальные ждут вместе с ней. Свой у игры только выключатель (games_config).
 Игра атомарна: строка гостя блокируется (SELECT ... FOR UPDATE), поэтому два одновременных
 нажатия выполняются по очереди, и второе упирается в лимит.
 
@@ -66,13 +67,12 @@ def pick_option(options: list[PrizeOption]) -> PrizeOption:
     raise AssertionError("unreachable")
 
 
-async def game_options(db: AsyncSession, club_id: int, game: GameType) -> list[PrizeOption]:
+async def prize_options(db: AsyncSession, club_id: int) -> list[PrizeOption]:
     return list(
         await db.scalars(
             select(PrizeOption)
             .where(
                 PrizeOption.club_id == club_id,
-                PrizeOption.game_type == game,
                 PrizeOption.active.is_(True),
             )
             .order_by(PrizeOption.position, PrizeOption.id)
@@ -84,33 +84,29 @@ async def game_config(db: AsyncSession, club_id: int, game: GameType) -> GameCon
     return await db.get(GameConfig, (club_id, game))
 
 
-async def wheel_options(db: AsyncSession, club_id: int) -> list[PrizeOption]:
-    return await game_options(db, club_id, GameType.WHEEL)
-
-
 async def wheel_config(db: AsyncSession, club_id: int) -> GameConfig | None:
     return await game_config(db, club_id, GameType.WHEEL)
 
 
-async def last_play_at(db: AsyncSession, guest: Guest, game: GameType = GameType.WHEEL) -> datetime | None:
+async def last_play_at(db: AsyncSession, guest: Guest) -> datetime | None:
+    """Последняя игра гостя — в любой игре клуба."""
     return await db.scalar(
         select(Play.played_at)
         .where(
             Play.club_id == guest.club_id,
             Play.guest_id == guest.id,
-            Play.game_type == game,
         )
         .order_by(Play.played_at.desc())
         .limit(1)
     )
 
 
-async def next_spin_at(db: AsyncSession, guest: Guest, config: GameConfig) -> datetime | None:
-    """Когда можно играть в эту игру снова; None — можно сейчас."""
-    last = await last_play_at(db, guest, GameType(config.game_type))
+async def next_spin_at(db: AsyncSession, guest: Guest, club: Club) -> datetime | None:
+    """Когда можно играть снова (лимит один на все игры); None — можно сейчас."""
+    last = await last_play_at(db, guest)
     if last is None:
         return None
-    available = last + timedelta(seconds=config.cooldown_seconds)
+    available = last + timedelta(seconds=club.cooldown_seconds)
     return available if available > datetime.now(UTC) else None
 
 
@@ -142,11 +138,11 @@ async def play(
     if config is None or not config.enabled:
         raise SpinError("game_disabled", "Эта игра сейчас выключена")
 
-    wait_until = await next_spin_at(db, guest, config)
+    wait_until = await next_spin_at(db, guest, club)
     if wait_until is not None:
         raise SpinError("cooldown", "Следующая игра ещё недоступна", next_spin_at=wait_until)
 
-    options = await game_options(db, club.id, game)
+    options = await prize_options(db, club.id)
     layout = None
     if game == GameType.CUPS:
         layout = [pick_option(options) for _ in range(CUPS_COUNT)]
@@ -182,7 +178,7 @@ async def play(
     return SpinResult(
         option=option,
         code=code,
-        next_spin_at=now + timedelta(seconds=config.cooldown_seconds),
+        next_spin_at=now + timedelta(seconds=club.cooldown_seconds),
         layout=layout,
     )
 

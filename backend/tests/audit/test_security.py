@@ -19,7 +19,6 @@ from app.logging_setup import redact
 from app.models import (
     Club,
     ClubStaff,
-    GameConfig,
     Guest,
     PrizeCode,
     PrizeOption,
@@ -147,7 +146,7 @@ async def test_s03_privilege_escalation_in_club_bot(session, telegram, client):
 
 @pytest.mark.parametrize("action,arg", [
     ("new", 0), ("bot", 0), ("prize_del", -1), ("super", 0), ("sub_add", 30),
-    ("sub_cancel_yes", 0), ("rules", 0), ("game_cd", 600), ("qr", 0),
+    ("sub_cancel_yes", 0), ("rules", 0), ("cooldown", 60), ("game_cd", 600), ("qr", 0),
 ])
 async def test_s04_stranger_cannot_use_platform_bot(session, pbot, action, arg):
     club, _ = await club_with_bot(session, "А", TOKEN_A)
@@ -161,7 +160,7 @@ async def test_s04_stranger_cannot_use_platform_bot(session, pbot, action, arg):
     sub = await session.get(Subscription, club.id)
     await session.refresh(sub)
     assert prize.active and sub.status == SubscriptionStatus.TRIAL
-    assert (await session.get(GameConfig, (club.id, "wheel"))).cooldown_seconds == 7 * 86400
+    assert (await session.get(Club, club.id)).cooldown_seconds == 7 * 86400
     assert await session.scalar(select(func.count()).select_from(Club)) == clubs_before
     assert not pbot.telegram.of(methods.SendDocument)  # QR не выдан
     assert all(a.show_alert for a in pbot.answers())

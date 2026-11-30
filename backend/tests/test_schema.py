@@ -33,7 +33,7 @@ async def make_guest(session: AsyncSession, club: Club, telegram_id: int, phone:
 
 
 async def make_prize(session: AsyncSession, club: Club) -> PrizeOption:
-    prize = PrizeOption(club_id=club.id, game_type=GameType.WHEEL, title="1 час", weight=10)
+    prize = PrizeOption(club_id=club.id, title="1 час", weight=10)
     session.add(prize)
     await session.flush()
     return prize
@@ -137,7 +137,7 @@ async def test_negative_weight_rejected(session: AsyncSession):
 
     with pytest.raises(IntegrityError):
         async with session.begin_nested():
-            session.add(PrizeOption(club_id=club.id, game_type=GameType.WHEEL, title="x", weight=-1))
+            session.add(PrizeOption(club_id=club.id, title="x", weight=-1))
             await session.flush()
 
 

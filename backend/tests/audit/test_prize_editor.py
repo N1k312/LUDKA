@@ -119,7 +119,7 @@ async def test_add_prize_in_one_message(session, telegram, client):
 async def test_add_empty_sector_with_just_a_number(session, telegram, client):
     club, bot, _ = await setup(session, telegram, client)
 
-    await bot.send(press(f"{ADD_EMPTY}wheel"))
+    await bot.send(press(ADD_EMPTY))
     await bot.send(text("15"))
 
     added = await session.scalar(select(PrizeOption).where(PrizeOption.club_id == club.id,

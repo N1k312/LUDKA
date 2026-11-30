@@ -75,9 +75,9 @@ async def make_club(
             trial_ends_at=datetime.now(UTC) + timedelta(days=trial_days),
         )
     )
-    db.add(GameConfig(club_id=club.id, game_type=GameType.WHEEL, cooldown_seconds=7 * 24 * 3600))
+    db.add(GameConfig(club_id=club.id, game_type=GameType.WHEEL))
     db.add_all(
-        PrizeOption(club_id=club.id, game_type=GameType.WHEEL, title=title, weight=weight,
+        PrizeOption(club_id=club.id, title=title, weight=weight,
                     is_empty=empty, emoji="🎁", position=i)
         for i, (title, weight, empty) in enumerate(prizes)
     )

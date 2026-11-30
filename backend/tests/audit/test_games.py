@@ -1,17 +1,17 @@
 """Три игры: колесо, стаканчики, кейс — API, редкость, лимиты, включение, бот клуба и пульт."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
 
 from app.bots.admin import GAMES_BUTTON
 from app.bots.dispatcher import dp
-from app.bots.prize_editor import ADD_GAME, GAME_LIMIT, GAME_TOGGLE, LIST_GAME
+from app.bots.prize_editor import ADD, GAME_LIMIT, GAME_TOGGLE, LIST, OLD_ADD, OLD_EMPTY, OLD_LIST
 from app.models import ClubStaff, GameConfig, GameType, Guest, Play, PrizeCode, PrizeOption, StaffRole
 from app.services import clubs, prizes
 from app.services.wheel import CUPS_COUNT
-from tests.audit.conftest import BOT_A, TOKEN_A, TOKEN_B, api, club_with_bot, nav
+from tests.audit.conftest import BOT_A, BOT_B, TOKEN_A, TOKEN_B, api, club_with_bot, nav
 from tests.botkit import BotClient, callback_update, message_update
 
 SUPER, ADMIN, GUEST = 3001, 3002, 555
@@ -27,9 +27,8 @@ def clean_fsm():
 
 async def setup(session, telegram, client, enable=(GameType.CUPS, GameType.CASE)):
     club, club_bot = await club_with_bot(session, "Arena", TOKEN_A)
-    for game in (GameType.CUPS, GameType.CASE):
-        await clubs.add_prize(session, club, f"Приз {game}", 10, "🎁", game=game)
-        await clubs.add_prize(session, club, "Пусто", 10, None, is_empty=True, game=game)
+    await clubs.add_prize(session, club, "Кола", 10, "🥤")
+    await clubs.add_prize(session, club, "Пусто", 10, None, is_empty=True)
     for game in enable:
         await clubs.set_game_enabled(session, club, game, True)
     session.add_all([
@@ -55,7 +54,7 @@ async def test_new_club_has_three_games_only_wheel_on(session):
 
     assert {g: c.enabled for g, c in configs.items()} == {
         GameType.WHEEL: True, GameType.CUPS: False, GameType.CASE: False}
-    assert all(c.cooldown_seconds == WEEK for c in configs.values())
+    assert club.cooldown_seconds == WEEK
 
 
 async def test_me_lists_games_with_timers(session, telegram, client):
@@ -89,16 +88,16 @@ async def test_game_without_prizes_is_hidden_from_guest(session, telegram, clien
     assert await visible(client) == []
 
 
-async def test_other_club_or_game_prizes_do_not_show_game(session, telegram, client):
-    """Призы другого клуба или другой игры не делают колесо видимым; настройка «включено» не меняется."""
+async def test_one_prize_shows_all_enabled_games_of_this_club_only(session, telegram, client):
+    """Приз общий для всех включённых игр клуба; призы другого клуба игры не открывают."""
     club, _ = await club_with_bot(session, "Arena", TOKEN_A, prizes=())
     await club_with_bot(session, "Другой", TOKEN_B)
-    await clubs.add_prize(session, club, "Приз", 10, "🎁", game=GameType.CUPS)
     assert await visible(client) == []
 
+    await clubs.add_prize(session, club, "Приз", 10, "🎁")
+    assert await visible(client) == ["wheel"]
     await clubs.set_game_enabled(session, club, GameType.CUPS, True)
-    assert await visible(client) == ["cups"]
-    assert (await clubs.game_configs(session, club))[GameType.WHEEL].enabled
+    assert await visible(client) == ["wheel", "cups"]
 
 
 # --- Редкость вместо шансов ------------------------------------------------------------------
@@ -119,7 +118,7 @@ async def test_guest_sees_rarity_but_not_weights(session, telegram, client):
     response = await client.get("/api/games/cups", headers=h())
 
     items = response.json()["prizes"]
-    assert {i["rarity"] for i in items} == {"common", "empty"}
+    assert {i["title"]: i["rarity"] for i in items} == {"1 час игры": "legendary", "Кола": "common", "Пусто": "empty"}
     assert "weight" not in response.text and "chance" not in response.text
 
 
@@ -132,7 +131,7 @@ async def test_prize_that_cannot_drop_is_hidden_from_guest(session, telegram, cl
     sectors = [p["title"] for p in (await client.get("/api/wheel", headers=h())).json()["sectors"]]
 
     assert "Приманка" not in titles and "Приманка" not in sectors
-    assert titles == ["1 час игры"]
+    assert titles == sectors == ["1 час игры", "Кола", "Пусто"]
 
 
 async def test_parallel_requests_create_missing_game_settings_once(engine):
@@ -201,8 +200,6 @@ async def test_cups_need_a_valid_choice(session, telegram, client, payload):
 async def test_choice_does_not_change_the_odds(session, telegram, client):
     """Выбор номера не подкручивает результат: все стаканчики разыгрываются одинаково."""
     club, _ = await setup(session, telegram, client)
-    config = await session.get(GameConfig, (club.id, GameType.CUPS))
-    config.cooldown_seconds = 1
     seen = set()
     for _ in range(40):
         await session.execute(PrizeCode.__table__.delete().where(PrizeCode.club_id == club.id))
@@ -220,18 +217,91 @@ async def test_case_gives_one_prize_without_layout(session, telegram, client):
 
     body = (await client.post("/api/play/case", headers=h())).json()
 
-    assert body["layout"] is None and body["prize"]["title"] in {"Приз case", "Пусто"}
+    assert body["layout"] is None and body["prize"]["title"] in {"1 час игры", "Кола", "Пусто"}
 
 
-async def test_each_game_has_its_own_limit(session, telegram, client):
+PLAYS = {"wheel": None, "cups": {"choice": 0}, "case": None}
+
+
+@pytest.mark.parametrize("first", list(PLAYS))
+async def test_one_limit_for_all_games(session, telegram, client, first):
+    """Сыграл в любую игру — все игры ждут один и тот же срок."""
+    club, _ = await setup(session, telegram, client)
+
+    played = await client.post(f"/api/play/{first}", headers=h(), json=PLAYS[first])
+    again = [await client.post(f"/api/play/{g}", headers=h(), json=c) for g, c in PLAYS.items()]
+    me = (await client.get("/api/me", headers=h())).json()
+
+    assert played.status_code == 200
+    assert [r.status_code for r in again] == [429, 429, 429]
+    assert {r.json()["detail"]["code"] for r in again} == {"cooldown"}
+    waits = {g["next_play_at"] for g in me["games"]} | {me["wheel"]["next_spin_at"]}
+    assert len(waits) == 1 and None not in waits
+    assert len(list(await session.scalars(select(Play).where(Play.club_id == club.id)))) == 1
+
+
+async def test_limit_applies_after_it_is_shortened(session, telegram, client):
+    """Новый лимит действует сразу: после сокращения до минуты вчерашняя игра уже не держит."""
+    club, _ = await setup(session, telegram, client)
+    await client.post("/api/play/wheel", headers=h())
+    play = await session.scalar(select(Play).where(Play.club_id == club.id))
+    play.played_at = datetime.now(UTC) - timedelta(minutes=2)
+    await session.flush()
+    assert (await client.post("/api/play/case", headers=h())).status_code == 429
+
+    await clubs.set_cooldown(session, club, 60)
+
+    assert (await client.post("/api/play/case", headers=h())).status_code == 200
+
+
+async def test_limits_of_two_clubs_are_independent(session, telegram, client):
     await setup(session, telegram, client)
+    other, _ = await club_with_bot(session, "Другой", TOKEN_B)
+    session.add(Guest(club_id=other.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)))
+    await session.flush()
 
-    first = [(await client.post(f"/api/play/{g}", headers=h(), json=c)).status_code
-             for g, c in (("wheel", None), ("cups", {"choice": 0}), ("case", None))]
-    again = await client.post("/api/play/case", headers=h())
+    assert (await client.post("/api/play/wheel", headers=h())).status_code == 200
+    assert (await client.post("/api/play/wheel", headers=api(TOKEN_B, BOT_B, GUEST))).status_code == 200
 
-    assert first == [200, 200, 200]
-    assert again.status_code == 429 and again.json()["detail"]["code"] == "cooldown"
+
+async def test_two_games_at_once_give_one_play(engine):
+    """Гонка: одновременный старт разных игр — проходит ровно одна."""
+    import asyncio
+
+    from sqlalchemy import delete
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.models import Club
+    from app.services.wheel import SpinError, play
+
+    async with AsyncSession(engine) as db:
+        club = await clubs.create_club(db, "Гонка игр")
+        await clubs.add_prize(db, club, "Приз", 1, "🎁")
+        for game in GameType:
+            await clubs.set_game_enabled(db, club, game, True)
+        guest = Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC))
+        db.add(guest)
+        await db.flush()
+        club_id, guest_id = club.id, guest.id
+        await db.commit()
+    try:
+        async def go(game):
+            async with AsyncSession(engine) as db:
+                try:
+                    await play(db, await db.get(Club, club_id), guest_id, game, 0)
+                    await db.commit()
+                    return "ok"
+                except SpinError as e:
+                    return e.code
+
+        results = await asyncio.gather(*(go(g) for g in list(GameType) * 2))
+        assert sorted(results) == ["cooldown"] * 5 + ["ok"]
+    finally:
+        async with AsyncSession(engine) as db:
+            for model in (PrizeCode, Play, Guest, PrizeOption):
+                await db.execute(delete(model).where(model.club_id == club_id))
+            await db.execute(delete(Club).where(Club.id == club_id))
+            await db.commit()
 
 
 async def test_disabled_game_cannot_be_played(session, telegram, client):
@@ -243,13 +313,13 @@ async def test_disabled_game_cannot_be_played(session, telegram, client):
     assert await session.scalar(select(Play).where(Play.club_id == club.id)) is None
 
 
-async def test_game_prizes_are_separate(session, telegram, client):
-    club, _ = await setup(session, telegram, client)
+async def test_prizes_are_shared_by_all_games(session, telegram, client):
+    await setup(session, telegram, client)
 
-    wheel = [p.title for p in await clubs.active_prizes(session, club, GameType.WHEEL)]
-    cups = [p.title for p in await clubs.active_prizes(session, club, GameType.CUPS)]
+    lists = [(await client.get(f"/api/games/{g}", headers=h())).json()["prizes"] for g in PLAYS]
 
-    assert wheel == ["1 час игры"] and cups == ["Приз cups", "Пусто"]
+    assert [p["title"] for p in lists[0]] == ["1 час игры", "Кола", "Пусто"]
+    assert lists[0] == lists[1] == lists[2]
 
 
 # --- Бот клуба: «🎮 Игры» и призы по играм ---------------------------------------------------
@@ -271,7 +341,7 @@ async def test_superadmin_sees_games_and_toggles_one(session, telegram, client):
 
 async def test_game_without_prizes_cannot_be_enabled(session, telegram, client):
     club, bot = await setup(session, telegram, client, enable=())
-    for p in await clubs.active_prizes(session, club, GameType.CASE):
+    for p in await clubs.active_prizes(session, club):
         p.active = False
     await session.flush()
 
@@ -289,43 +359,62 @@ async def test_last_enabled_game_cannot_be_disabled(session, telegram, client):
     assert (await session.get(GameConfig, (club.id, GameType.WHEEL))).enabled is True
 
 
-@pytest.mark.parametrize("data,expected", [(f"{GAME_LIMIT}cups:86400", 86400), (f"{GAME_LIMIT}cups:60", WEEK),
-                                           (f"{GAME_LIMIT}slots:86400", WEEK)])
+# «pz:cd:cups:86400» — кнопка старого сообщения: менять лимит всех игр она не должна.
+@pytest.mark.parametrize("data,expected", [(f"{GAME_LIMIT}86400", 86400), (f"{GAME_LIMIT}60", WEEK),
+                                           (f"{GAME_LIMIT}cups:86400", WEEK), (f"{GAME_LIMIT}x", WEEK)])
 async def test_limit_only_from_allowed_values(session, telegram, client, data, expected):
     club, bot = await setup(session, telegram, client)
 
     await bot.send(press(data))
 
-    assert (await session.get(GameConfig, (club.id, GameType.CUPS))).cooldown_seconds == expected
+    await session.refresh(club)
+    assert club.cooldown_seconds == expected
 
 
-@pytest.mark.parametrize("data", [f"{GAME_TOGGLE}cups", f"{GAME_LIMIT}cups:86400", f"{LIST_GAME}cups"])
+@pytest.mark.parametrize("data", [f"{GAME_TOGGLE}cups", f"{GAME_LIMIT}86400", LIST, ADD])
 async def test_admin_cannot_manage_games(session, telegram, client, data):
     club, bot = await setup(session, telegram, client, enable=())
 
     await bot.send(press(data, user_id=ADMIN))
 
     config = await session.get(GameConfig, (club.id, GameType.CUPS))
-    assert config.enabled is False and config.cooldown_seconds == WEEK
+    await session.refresh(club)
+    assert config.enabled is False and club.cooldown_seconds == WEEK
 
 
-async def test_prize_added_to_chosen_game(session, telegram, client):
+@pytest.mark.parametrize("data", [ADD, f"{OLD_ADD}case"])
+async def test_prize_added_for_all_games(session, telegram, client, data):
     club, bot = await setup(session, telegram, client)
 
-    await bot.send(press(f"{ADD_GAME}case"))
+    await bot.send(press(data))
     await bot.send(message_update("👑 Ночь в VIP 1", user_id=SUPER))
 
     added = await session.scalar(select(PrizeOption).where(PrizeOption.title == "Ночь в VIP"))
-    assert added.game_type == GameType.CASE and added.club_id == club.id and added.weight == 1
+    assert added.club_id == club.id and added.weight == 1 and not added.is_empty
+    for game in PLAYS:
+        prizes_now = (await client.get(f"/api/games/{game}", headers=h())).json()["prizes"]
+        assert "Ночь в VIP" in [p["title"] for p in prizes_now]
+
+
+async def test_buttons_of_old_messages_open_shared_list(session, telegram, client):
+    _, bot = await setup(session, telegram, client)
+
+    await bot.send(press(f"{OLD_LIST}cups"))
+    [edited] = bot.edited()
+    assert "общие для всех игр" in edited.text and "Кола" in edited.text and "1 час игры" in edited.text
+
+    [ask] = [m for m in await bot.send(press(f"{OLD_EMPTY}cups")) if "пустого сектора" in m.text]
+    assert ask
 
 
 async def test_other_club_games_untouched(session, telegram, client):
     _, bot = await setup(session, telegram, client)
     other, _ = await club_with_bot(session, "Чужой", TOKEN_B)
 
-    await bot.send(press(f"{GAME_LIMIT}cups:86400"))
+    await bot.send(press(f"{GAME_LIMIT}86400"))
 
-    assert (await session.get(GameConfig, (other.id, GameType.CUPS))).cooldown_seconds == WEEK
+    await session.refresh(other)
+    assert other.cooldown_seconds == WEEK
 
 
 # --- Пульт ----------------------------------------------------------------------------------
@@ -333,23 +422,25 @@ async def test_other_club_games_untouched(session, telegram, client):
 
 async def test_pult_toggles_game_and_sets_limit(session, pbot):
     club, _ = await club_with_bot(session, "А", TOKEN_A)
-    await clubs.add_prize(session, club, "Кола", 5, "🥤", game=GameType.CUPS)
 
     await pbot.send(nav("game_on", club.id, 1))
-    await pbot.send(nav("game_cd", club.id, 86400 * 10 + 1))
-    await pbot.send(nav("game_cd", club.id, 12345 * 10 + 1))  # не из списка — отказ
+    await pbot.send(nav("cooldown", club.id, 86400))
+    for stale in (nav("cooldown", club.id, 12345), nav("game_cd", club.id, 60 * 10 + 1)):  # не из списка; старая кнопка
+        await pbot.send(stale)
+        assert pbot.answers()[-1].show_alert
 
     config = await session.get(GameConfig, (club.id, GameType.CUPS))
     await session.refresh(config)
-    assert config.enabled is True and config.cooldown_seconds == 86400
-    assert pbot.answers()[-1].show_alert
+    await session.refresh(club)
+    assert config.enabled is True and club.cooldown_seconds == 86400
 
 
-async def test_pult_prizes_per_game(session, pbot):
+@pytest.mark.parametrize("arg", [0, 1, 2])  # 1 и 2 — вкладки игр из старых сообщений
+async def test_pult_prizes_are_shared(session, pbot, arg):
     club, _ = await club_with_bot(session, "А", TOKEN_A)
-    await clubs.add_prize(session, club, "Кола", 5, "🥤", game=GameType.CUPS)
+    await clubs.add_prize(session, club, "Кола", 5, "🥤")
 
-    await pbot.send(nav("prizes", club.id, 1))
+    await pbot.send(nav("prizes", club.id, arg))
 
     [text] = pbot.texts()
-    assert "Стаканчики" in text and "Кола" in text and "1 час игры" not in text
+    assert "Общие для всех игр" in text and "Кола" in text and "1 час игры" in text

@@ -278,11 +278,10 @@ def card_text(club: Club, c: guest_list.GuestCard) -> str:
         name += f" (@{html.quote(g.username)})"
     if not is_registered(g):
         next_play = "после регистрации"
-    elif not c.next_play:
+    elif not c.games_on:
         next_play = "игры клуба выключены"
     else:
-        next_play = "; ".join(f"{title} — {'сейчас' if at is None else local_datetime(at, club)}"
-                              for title, at in c.next_play)
+        next_play = "сейчас" if c.next_play is None else local_datetime(c.next_play, club)
     lines = [
         f"🙋 <b>{name}</b>",
         "",

@@ -6,12 +6,12 @@
 
 | Таблица | Ключ | Важное |
 | --- | --- | --- |
-| `clubs` | id | name, timezone (`Asia/Almaty`), **status** (`active` / `disabled` — доступ отключён владельцем платформы), `rules_text`, `branding` (JSONB) |
+| `clubs` | id | name, timezone (`Asia/Almaty`), **status** (`active` / `disabled` — доступ отключён владельцем платформы), `rules_text`, `branding` (JSONB), **cooldown_seconds** (лимит — один на все игры, по умолчанию 604800) |
 | `club_bots` | **bot_id** (Telegram id бота) | club_id UNIQUE (один бот на клуб), `token_encrypted` (Fernet), `webhook_secret`, status |
 | `club_staff` | id | club_id, telegram_id, role `owner` (= суперадмин клуба) / `admin`, first_name, username. UNIQUE (club_id, telegram_id); частичный UNIQUE «один owner на клуб» |
 | `guests` | id | club_id, telegram_id, username, first_name, phone (`+цифры`), consent_at. UNIQUE (club_id, telegram_id), (club_id, phone), (club_id, id) |
-| `games_config` | (club_id, game_type) | game_type `wheel` / `cups` / `case`; cooldown_seconds (по умолчанию 604800), enabled. У нового клуба включено только колесо |
-| `prize_options` | id | club_id, **game_type** (у каждой игры свои призы), title, emoji, weight ≥ 0, is_empty, ttl_days, position, **active** (удаление = выключение) |
+| `games_config` | (club_id, game_type) | game_type `wheel` / `cups` / `case`; enabled. У нового клуба включено только колесо |
+| `prize_options` | id | club_id, title (список один на все игры), emoji, weight ≥ 0, is_empty, ttl_days, position, **active** (удаление = выключение) |
 | `plays` | id | club_id, guest_id, prize_option_id, played_at |
 | `prize_codes` | **code** (UNIQUE на платформе) | club_id, guest_id, prize_option_id, play_id, title (копия на момент выдачи), expires_at, redeemed_at, redeemed_by (telegram_id) |
 | `redemption_log` | id | club_id, code (без FK — пишутся и несуществующие), admin_id, action `check`/`redeem`, result |
@@ -36,9 +36,9 @@
 
 ## Игры и редкость
 
-- Игры: `wheel` (колесо), `cups` (стаканчики, 1 из 6), `case` (кейс). Логика — `services/wheel.py` (`play`), лимит у каждой игры свой.
-- Настройки игр клуба — `clubs.game_configs`: недостающие строки `games_config` создаются выключенными (у клубов, созданных до игр, их добавила миграция `b7c1d2e3f405`). Включить игру можно, только если в ней есть приз с промокодом; выключить последнюю включённую нельзя. Гость видит игру, только если она включена **и** в ней есть активный приз с промокодом и весом больше 0 (`clubs.playable_games`).
-- В каждой игре до 12 призов; выключить последний приз игры или последний приз с промокодом нельзя.
+- Игры: `wheel` (колесо), `cups` (стаканчики, 1 из 6), `case` (кейс). Логика — `services/wheel.py` (`play`), лимит и призы — **общие для всех игр**: после любой игры остальные ждут `clubs.cooldown_seconds` (считается от последней записи `plays` гостя).
+- Настройки игр клуба — `clubs.game_configs`: недостающие строки `games_config` создаются выключенными (у клубов, созданных до игр, их добавила миграция `b7c1d2e3f405`). Включить игру можно, только если в клубе есть приз с промокодом; выключить последнюю включённую нельзя. Гость видит игру, только если она включена **и** в клубе есть активный приз с промокодом и весом больше 0 (`clubs.has_code_prize`). Общий список и лимит ввела миграция `c4e8a1f20b96`: при переносе оставались призы одной игры, остальные выключались.
+- В клубе до 12 призов; выключить последний приз или последний приз с промокодом нельзя.
 - Стаканчики: в момент выбора сервер разыгрывает все 6 по весам призов, гость получает выбранный и видит остальные.
 - Призы с весом 0 (выпасть не могут) гостю не показываются вовсе.
 - Гостю отдаётся не вес, а **редкость** (`services/prizes.py::rarity`): доля приза ≤ 5% — `legendary` (красный), ≤ 20% — `rare` (синий), иначе `common` (зелёный), пустой — `empty`.

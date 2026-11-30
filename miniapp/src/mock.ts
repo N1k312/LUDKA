@@ -41,6 +41,7 @@ const branding: Branding = {
   customized: Boolean(brandKey),
 };
 
+// Призы общие для всех игр.
 const sectors: Sector[] = [
   { id: 1, title: "1 час игры", emoji: "🎮", is_empty: false, rarity: "common" },
   { id: 2, title: "Энергетик", emoji: "🥤", is_empty: false, rarity: "common" },
@@ -49,20 +50,6 @@ const sectors: Sector[] = [
   { id: 5, title: "2 часа игры", emoji: "🎮", is_empty: false, rarity: "rare" },
   { id: 6, title: "3 часа игры", emoji: "🏆", is_empty: false, rarity: "legendary" },
 ];
-const cupPrizes: Sector[] = [
-  { id: 11, title: "Чипсы", emoji: "🍟", is_empty: false, rarity: "common" },
-  { id: 12, title: "Кола", emoji: "🥤", is_empty: false, rarity: "common" },
-  { id: 13, title: "Час игры", emoji: "🎮", is_empty: false, rarity: "rare" },
-  { id: 14, title: "Пусто", emoji: null, is_empty: true, rarity: "empty" },
-];
-const casePrizes: Sector[] = [
-  { id: 21, title: "Энергетик", emoji: "⚡", is_empty: false, rarity: "common" },
-  { id: 22, title: "Скидка 20%", emoji: "💸", is_empty: false, rarity: "common" },
-  { id: 23, title: "2 часа игры", emoji: "🎮", is_empty: false, rarity: "rare" },
-  { id: 24, title: "Ночь в VIP", emoji: "👑", is_empty: false, rarity: "legendary" },
-  { id: 25, title: "Пусто", emoji: null, is_empty: true, rarity: "empty" },
-];
-const PRIZES: Record<GameType, Sector[]> = { wheel: sectors, cups: cupPrizes, case: casePrizes };
 const TITLES: Record<GameType, string> = { wheel: "Колесо", cups: "Стаканчики", case: "Кейс" };
 const LOOK = { common: 8, empty: 6, rare: 3, legendary: 1 } as const;
 const draw = (list: Sector[]) => {
@@ -73,11 +60,8 @@ const draw = (list: Sector[]) => {
 };
 
 const iso = (ms: number) => new Date(ms).toISOString();
-const nextAt: Record<GameType, string | null> = {
-  wheel: variant === "cooldown" ? iso(Date.now() + 3 * DAY + 4000) : null,
-  cups: variant === "cooldown" ? iso(Date.now() + 5 * 3600_000) : null,
-  case: null,
-};
+// Лимит один на все игры.
+let nextAt: string | null = variant === "cooldown" ? iso(Date.now() + 3 * DAY + 4000) : null;
 let hasConsent = variant !== "unregistered";
 let hasPhone = variant !== "unregistered";
 
@@ -121,9 +105,9 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
       guest: { first_name: "Никита", registered: hasConsent && hasPhone, has_phone: hasPhone, has_consent: hasConsent },
       available: variant !== "unavailable",
       games: (["wheel", "cups", "case"] as GameType[]).map((type): Game => ({
-        type, title: TITLES[type], enabled: true, cooldown_seconds: 7 * 24 * 3600, next_play_at: nextAt[type],
+        type, title: TITLES[type], enabled: true, cooldown_seconds: 7 * 24 * 3600, next_play_at: nextAt,
       })),
-      wheel: { enabled: true, cooldown_seconds: 7 * 24 * 3600, next_spin_at: nextAt.wheel },
+      wheel: { enabled: true, cooldown_seconds: 7 * 24 * 3600, next_spin_at: nextAt },
       branding,
     };
     return me as T;
@@ -134,26 +118,25 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
   }
   if (key === "GET /wheel") return { sectors } as T;
   const gameMatch = path.match(/^\/games\/(wheel|cups|case)$/);
-  if (method === "GET" && gameMatch) return { prizes: PRIZES[gameMatch[1] as GameType] } as T;
+  if (method === "GET" && gameMatch) return { prizes: sectors } as T;
   if (key === "GET /prizes") return { prizes } as T;
   if (key === "GET /rules") {
     return {
       club: "Тестовый клуб",
       rules:
-        "1. Крутить колесо можно один раз в 7 дней.\n2. Приз выдаётся по промокоду у администратора клуба.\n" +
+        "1. Играть можно один раз в 7 дней — в любую игру на выбор.\n2. Приз выдаётся по промокоду у администратора клуба.\n" +
         "3. Промокод действует 14 дней с момента выигрыша.\n4. Призы не обмениваются на деньги.",
     } as T;
   }
   const playMatch = path.match(/^\/play\/(wheel|cups|case)$/);
   if (method === "POST" && playMatch) {
     const game = playMatch[1] as GameType;
-    const waitUntil = nextAt[game];
-    if (waitUntil) throw new ApiError(429, "cooldown", "Следующая игра ещё недоступна", waitUntil);
-    const list = PRIZES[game];
+    if (nextAt) throw new ApiError(429, "cooldown", "Следующая игра ещё недоступна", nextAt);
+    const list = sectors;
     const choice = (body as { choice?: number } | undefined)?.choice ?? 0;
     const layout = game === "cups" ? Array.from({ length: 6 }, () => draw(list)) : null;
     const prize = layout ? layout[choice] : draw(list);
-    nextAt[game] = iso(Date.now() + 7 * DAY);
+    nextAt = iso(Date.now() + 7 * DAY);
     const code = prize.is_empty ? null : { code: randomCode(), expires_at: iso(Date.now() + 14 * DAY) };
     if (code) {
       prizes.unshift({
@@ -161,7 +144,7 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
         created_at: iso(Date.now()), expires_at: code.expires_at, redeemed_at: null,
       });
     }
-    const result: SpinResult = { prize, layout, code, next_spin_at: nextAt[game]! };
+    const result: SpinResult = { prize, layout, code, next_spin_at: nextAt };
     return result as T;
   }
   throw new ApiError(404, "not_found", "Не найдено");

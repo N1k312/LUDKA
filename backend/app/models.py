@@ -116,6 +116,7 @@ class SubscriptionStatus(StrEnum):
 
 class Club(Base):
     __tablename__ = "clubs"
+    __table_args__ = (CheckConstraint("cooldown_seconds > 0", name="cooldown_positive"),)
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     name: Mapped[str] = mapped_column(String(128))
@@ -128,6 +129,8 @@ class Club(Base):
     # Оформление клуба: палитра, надпись колеса, префикс кодов, тексты, картинки.
     # См. app/services/branding.py; пусто — оформление по умолчанию.
     branding: Mapped[dict | None] = mapped_column(JSONB)
+    # Лимит один на все игры: сыграл в любую — следующая игра через столько секунд.
+    cooldown_seconds: Mapped[int] = mapped_column(Integer, default=7 * 24 * 3600, server_default="604800")
     created_at: Mapped[datetime] = created_at_column()
 
 
@@ -199,15 +202,15 @@ class Guest(Base):
 
 class GameConfig(Base):
     __tablename__ = "games_config"
-    __table_args__ = (CheckConstraint("cooldown_seconds > 0", name="cooldown_positive"),)
 
     club_id: Mapped[int] = mapped_column(BigInteger, club_fk(), primary_key=True)
     game_type: Mapped[GameType] = mapped_column(str_enum(GameType, "game_type"), primary_key=True)
-    cooldown_seconds: Mapped[int] = mapped_column(Integer, default=7 * 24 * 3600)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
 class PrizeOption(Base):
+    """Приз клуба. Список один на все игры."""
+
     __tablename__ = "prize_options"
     __table_args__ = (
         UniqueConstraint("club_id", "id"),
@@ -217,7 +220,6 @@ class PrizeOption(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     club_id: Mapped[int] = mapped_column(BigInteger, club_fk())
-    game_type: Mapped[GameType] = mapped_column(str_enum(GameType, "game_type"))
     title: Mapped[str] = mapped_column(String(128))
     emoji: Mapped[str | None] = mapped_column(String(16))
     weight: Mapped[int] = mapped_column(Integer)
@@ -239,8 +241,8 @@ class Play(Base):
         ForeignKeyConstraint(
             ["club_id", "prize_option_id"], ["prize_options.club_id", "prize_options.id"]
         ),
-        # Проверка лимита: последняя игра гостя в этой игре.
-        Index("ix_plays_guest_game_time", "club_id", "guest_id", "game_type", "played_at"),
+        # Проверка лимита: последняя игра гостя (в любой игре клуба).
+        Index("ix_plays_guest_time", "club_id", "guest_id", "played_at"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)

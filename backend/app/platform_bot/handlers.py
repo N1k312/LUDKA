@@ -183,20 +183,19 @@ async def card(db: AsyncSession, club: Club) -> tuple[str, InlineKeyboardMarkup]
         warnings.append("⚠️ Не оплачено. Игры работают, пока вы не отключите доступ.")
     if s["bot"] is None:
         warnings.append("⚠️ Бот не подключён")
-    game_lines = []
-    for game, config in (await clubs.game_configs(db, club)).items():
-        prizes = await clubs.active_prizes(db, club, game)
-        total = sum(p.weight for p in prizes)
-        name = f"{GAME_ICONS[game]} {GAME_TITLES[game]}"
-        if not config.enabled:
-            game_lines.append(f"{name}: выключена, призов {len(prizes)}")
-            continue
-        game_lines.append(f"{name}: раз в {human_seconds(config.cooldown_seconds)}, "
-                          f"призов {len(prizes)} (сумма весов {total})")
-        if total == 0:
-            warnings.append(f"⚠️ Нет призов в игре «{GAME_TITLES[game]}» — она не работает")
-        elif not any(p.is_empty for p in prizes):
-            warnings.append(f"ℹ️ Нет пустого сектора в игре «{GAME_TITLES[game]}»")
+    prizes = s["prizes"]
+    total = sum(p.weight for p in prizes)
+    configs = await clubs.game_configs(db, club)
+    on = [f"{GAME_ICONS[g]} {GAME_TITLES[g]}" for g in GAMES if configs[g].enabled]
+    game_lines = [
+        f"🎮 Игры: {', '.join(on) or 'выключены'}",
+        f"⏱ Лимит: одна игра раз в {human_seconds(club.cooldown_seconds)}",
+        f"🎁 Призов: {len(prizes)} (сумма весов {total}), общие для всех игр",
+    ]
+    if total == 0:
+        warnings.append("⚠️ Нет призов — игры не работают")
+    elif not any(p.is_empty for p in prizes):
+        warnings.append("ℹ️ Нет пустого сектора: каждая игра даёт приз")
     lines = [
         f"🏢 <b>{html.quote(club.name)}</b> · id {club.id}",
         "",
@@ -383,29 +382,22 @@ async def bot_token(message: Message, db: AsyncSession, state: FSMContext) -> No
 # --- Призы ----------------------------------------------------------------------------------
 
 
-def game_index(game: GameType) -> int:
-    return GAMES.index(GameType(game))
-
-
 def game_by_index(index: int) -> GameType | None:
     return GAMES[index] if 0 <= index < len(GAMES) else None
 
 
-async def prizes_view(db: AsyncSession, club: Club, game: GameType = GameType.WHEEL) -> tuple[str, InlineKeyboardMarkup]:
-    prizes = await clubs.active_prizes(db, club, game)
+async def prizes_view(db: AsyncSession, club: Club) -> tuple[str, InlineKeyboardMarkup]:
+    prizes = await clubs.active_prizes(db, club)
     total = sum(p.weight for p in prizes) or 1
-    lines = [f"🎁 <b>Призы · {GAME_ICONS[game]} {GAME_TITLES[game]}</b> · {html.quote(club.name)}", ""]
+    lines = [f"🎁 <b>Призы</b> · {html.quote(club.name)}", "Общие для всех игр клуба.", ""]
     lines += [f"{prize_service.RARITY_MARKS[prize_service.rarity(p, prizes)]} {p.emoji or '🎁'} "
               f"{html.quote(p.title)}{' (пустой)' if p.is_empty else ''} — "
               f"вес {p.weight}, ≈{p.weight / total:.0%}" for p in prizes] or ["Призов пока нет."]
     lines += ["", "Шанс приза = его вес / сумма весов. Удобно, когда сумма = 100.",
               "Гости видят только цвет: 🔴 до 5% · 🔵 до 20% · 🟢 чаще."]
-    i = game_index(game)
-    rows = [[btn(f"{'• ' if g == game else ''}{GAME_ICONS[g]} {GAME_TITLES[g]}", "prizes", club.id, k)
-             for k, g in enumerate(GAMES)]]
-    rows += [[btn(f"✏️ {prize_service.label(p)}"[:50], "prize_card", club.id, p.id),
+    rows = [[btn(f"✏️ {prize_service.label(p)}"[:50], "prize_card", club.id, p.id),
               btn("🗑", "prize_del", club.id, p.id)] for p in prizes]
-    rows.append([btn("➕ Добавить приз", "prize_add", club.id, i), btn("⬅️ К клубу", "club", club.id)])
+    rows.append([btn("➕ Добавить приз", "prize_add", club.id), btn("⬅️ К клубу", "club", club.id)])
     return "\n".join(lines), kb(*rows)
 
 
@@ -418,7 +410,7 @@ def prize_card_view(club: Club, prize: PrizeOption, prizes: list[PrizeOption]) -
         lines.append(f"Срок промокода: {prize.ttl_days} дн.")
         rows.append([btn("⏳ Срок промокода", "prize_d", club.id, prize.id)])
     rows.append([btn("🗑 Выключить", "prize_del", club.id, prize.id),
-                 btn("⬅️ К призам", "prizes", club.id, game_index(prize.game_type))])
+                 btn("⬅️ К призам", "prizes", club.id)])
     return "\n".join(lines), kb(*rows)
 
 
@@ -438,7 +430,7 @@ async def prize_card(callback: CallbackQuery, callback_data: Nav, db: AsyncSessi
     except PrizeError as e:
         await callback.answer(str(e), show_alert=True)
         return
-    text, markup = prize_card_view(club, prize, await clubs.active_prizes(db, club, prize.game_type))
+    text, markup = prize_card_view(club, prize, await clubs.active_prizes(db, club))
     await show(callback, text, markup)
 
 
@@ -472,15 +464,14 @@ async def prize_edit_save(message: Message, db: AsyncSession, state: FSMContext)
         return
     await state.clear()
     await db.commit()
-    text, markup = prize_card_view(club, prize, await clubs.active_prizes(db, club, prize.game_type))
+    text, markup = prize_card_view(club, prize, await clubs.active_prizes(db, club))
     await message.answer(f"✅ Сохранено.\n\n{text}", reply_markup=markup)
 
 
 @router.callback_query(Nav.filter(F.action == "prizes"))
 async def prizes(callback: CallbackQuery, callback_data: Nav, db: AsyncSession, state: FSMContext) -> None:
     await state.clear()
-    game = game_by_index(callback_data.arg) or GameType.WHEEL
-    text, markup = await prizes_view(db, await get_club(db, callback_data.club_id), game)
+    text, markup = await prizes_view(db, await get_club(db, callback_data.club_id))
     await show(callback, text, markup)
 
 
@@ -489,22 +480,21 @@ async def prize_del(callback: CallbackQuery, callback_data: Nav, db: AsyncSessio
     club = await get_club(db, callback_data.club_id)
     try:
         # Строка не удаляется: на приз ссылаются прошлые игры и промокоды.
-        prize, _ = await prize_service.disable(db, club, callback_data.arg)
+        await prize_service.disable(db, club, callback_data.arg)
     except PrizeError as e:
         await callback.answer(str(e), show_alert=True)
         return
     await db.commit()
-    text, markup = await prizes_view(db, club, GameType(prize.game_type))
+    text, markup = await prizes_view(db, club)
     await show(callback, text, markup)
 
 
 @router.callback_query(Nav.filter(F.action == "prize_add"))
 async def prize_add(callback: CallbackQuery, callback_data: Nav, state: FSMContext) -> None:
-    game = game_by_index(callback_data.arg) or GameType.WHEEL
     await state.set_state(PF.prize_title)
-    await state.update_data(club_id=callback_data.club_id, game=game.value)
-    await show(callback, f"{GAME_ICONS[game]} {GAME_TITLES[game]}: отправьте приз — эмодзи и название, "
-               "например <code>🎮 1 час игры</code>.", back(callback_data.club_id))
+    await state.update_data(club_id=callback_data.club_id)
+    await show(callback, "🎁 Отправьте приз — эмодзи и название, он появится во всех играх. "
+               "Например, <code>🎮 1 час игры</code>.", back(callback_data.club_id))
 
 
 @router.message(PF.prize_title, F.text)
@@ -514,8 +504,7 @@ async def prize_title(message: Message, db: AsyncSession, state: FSMContext) -> 
         await message.answer("Название — до 128 символов. Попробуйте ещё раз.")
         return
     data = await state.get_data()
-    game = GameType(data.get("game", GameType.WHEEL))
-    total = sum(p.weight for p in await clubs.active_prizes(db, await get_club(db, data["club_id"]), game))
+    total = sum(p.weight for p in await clubs.active_prizes(db, await get_club(db, data["club_id"])))
     await state.update_data(emoji=emoji, title=title)
     await state.set_state(PF.prize_weight)
     await message.answer(f"Вес приза (целое число). Сейчас сумма весов: {total}. Например, 20.")
@@ -544,15 +533,13 @@ async def prize_kind(callback: CallbackQuery, callback_data: Nav, db: AsyncSessi
     data = await state.get_data()
     club = await get_club(db, data["club_id"])
     await state.clear()
-    game = GameType(data.get("game", GameType.WHEEL))
     try:
-        await prize_service.create(db, club, data["emoji"], data["title"], data["weight"], bool(callback_data.arg),
-                                   game=game)
+        await prize_service.create(db, club, data["emoji"], data["title"], data["weight"], bool(callback_data.arg))
     except PrizeError as e:
         await callback.answer(str(e), show_alert=True)
         return
     await db.commit()
-    text, markup = await prizes_view(db, club, game)
+    text, markup = await prizes_view(db, club)
     await show(callback, "✅ Приз добавлен.\n\n" + text, markup)
 
 
@@ -782,22 +769,25 @@ async def qr(callback: CallbackQuery, callback_data: Nav, db: AsyncSession) -> N
 
 
 # --- Игры: включение и лимит ----------------------------------------------------------------
-# game_cd: arg = секунды * 10 + номер игры (в Nav только одно число).
+# Лимит один на все игры: cooldown, arg = секунды. game_cd (свой лимит игры) — из старых сообщений.
 
 
 async def games_view(db: AsyncSession, club: Club) -> tuple[str, InlineKeyboardMarkup]:
     configs = await clubs.game_configs(db, club)
+    count = len(await clubs.active_prizes(db, club))
     lines = [f"🎮 <b>Игры</b> · {html.quote(club.name)}", ""]
     rows = []
     for k, game in enumerate(GAMES):
-        config = configs[game]
-        count = len(await clubs.active_prizes(db, club, game))
-        lines.append(f"{GAME_ICONS[game]} {GAME_TITLES[game]}: {'✅ включена' if config.enabled else '⛔ выключена'}, "
-                     f"раз в {human_seconds(config.cooldown_seconds)}, призов {count}")
-        rows.append([btn(f"{GAME_ICONS[game]} {'Выключить' if config.enabled else 'Включить'}", "game_on", club.id, k),
-                     btn("🎁 Призы", "prizes", club.id, k)])
-        rows.append([btn(f"{'✓ ' if config.cooldown_seconds == s else ''}{label}", "game_cd", club.id, s * 10 + k)
-                     for s, label in COOLDOWNS])
+        enabled = configs[game].enabled
+        lines.append(f"{GAME_ICONS[game]} {GAME_TITLES[game]}: {'✅ включена' if enabled else '⛔ выключена'}")
+        rows.append([btn(f"{GAME_ICONS[game]} {GAME_TITLES[game]}: {'выключить' if enabled else 'включить'}",
+                         "game_on", club.id, k)])
+    lines += ["", f"🎁 Призов: {count} — общие для всех игр",
+              f"⏱ Лимит: одна игра раз в {human_seconds(club.cooldown_seconds)}",
+              "", "Гость выбирает любую игру, после неё остальные ждут вместе с ней."]
+    rows.append([btn(f"🎁 Призы ({count})", "prizes", club.id)])
+    rows.append([btn(f"{'✓ ' if club.cooldown_seconds == s else ''}{label}", "cooldown", club.id, s)
+                 for s, label in COOLDOWNS])
     rows.append([btn("⬅️ К клубу", "club", club.id)])
     return "\n".join(lines), kb(*rows)
 
@@ -830,14 +820,19 @@ async def game_toggle(callback: CallbackQuery, callback_data: Nav, db: AsyncSess
 
 
 @router.callback_query(Nav.filter(F.action == "game_cd"))
-async def game_cooldown(callback: CallbackQuery, callback_data: Nav, db: AsyncSession) -> None:
-    seconds, index = divmod(callback_data.arg, 10)
-    game = game_by_index(index)
-    if game is None or seconds not in {s for s, _ in COOLDOWNS}:
+async def old_game_cooldown(callback: CallbackQuery) -> None:
+    await callback.answer("Кнопка устарела: лимит теперь один на все игры. Откройте «🎮 Игры» заново.",
+                          show_alert=True)
+
+
+@router.callback_query(Nav.filter(F.action == "cooldown"))
+async def set_cooldown(callback: CallbackQuery, callback_data: Nav, db: AsyncSession) -> None:
+    seconds = callback_data.arg
+    if seconds not in {s for s, _ in COOLDOWNS}:
         await callback.answer("Недопустимое значение", show_alert=True)
         return
     club = await get_club(db, callback_data.club_id)
-    await clubs.set_cooldown(db, club, seconds, game)
+    await clubs.set_cooldown(db, club, seconds)
     await db.commit()
     text, markup = await games_view(db, club)
     await show(callback, text, markup)

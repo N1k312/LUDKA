@@ -22,7 +22,7 @@ PILOT_CLUB_NAME = "Тестовый клуб"
 WHEEL_COOLDOWN = timedelta(days=7)
 
 PILOT_RULES = (
-    "1. Крутить колесо можно один раз в 7 дней.\n"
+    "1. Играть можно один раз в 7 дней — в любую игру на выбор.\n"
     "2. Приз выдаётся по промокоду у администратора клуба.\n"
     "3. Промокод действует 14 дней с момента выигрыша.\n"
     "4. Призы не обмениваются на деньги."
@@ -45,7 +45,8 @@ async def seed_pilot_club(session: AsyncSession) -> Club:
     if club is not None:
         return club
 
-    club = Club(name=PILOT_CLUB_NAME, timezone="Asia/Almaty", rules_text=PILOT_RULES)
+    club = Club(name=PILOT_CLUB_NAME, timezone="Asia/Almaty", rules_text=PILOT_RULES,
+                cooldown_seconds=int(WHEEL_COOLDOWN.total_seconds()))
     session.add(club)
     await session.flush()
 
@@ -54,14 +55,12 @@ async def seed_pilot_club(session: AsyncSession) -> Club:
         GameConfig(
             club_id=club.id,
             game_type=GameType.WHEEL,
-            cooldown_seconds=int(WHEEL_COOLDOWN.total_seconds()),
             enabled=True,
         )
     )
     session.add_all(
         PrizeOption(
             club_id=club.id,
-            game_type=GameType.WHEEL,
             emoji=emoji,
             title=title,
             weight=weight,

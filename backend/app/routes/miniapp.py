@@ -35,10 +35,10 @@ from app.services.wheel import (
     GAME_TITLES,
     GAMES,
     SpinError,
-    game_options,
     is_available,
     next_spin_at,
     play,
+    prize_options,
     wheel_config,
 )
 
@@ -102,17 +102,18 @@ def option_json(o: PrizeOption, options: list[PrizeOption]) -> dict:
 
 async def games_json(db: AsyncSession, ctx: MiniAppContext, registered: bool) -> list[dict]:
     configs = await clubs.game_configs(db, ctx.club)
-    playable = await clubs.playable_games(db, ctx.club)
+    has_prize = await clubs.has_code_prize(db, ctx.club)
+    wait_until = await next_spin_at(db, ctx.guest, ctx.club) if registered else None  # один на все игры
     games = []
     for game in GAMES:
         config = configs[game]
         games.append({
             "type": game.value,
             "title": GAME_TITLES[game],
-            # Игру без призов гостю не показываем, даже если она включена (колесо нового клуба).
-            "enabled": config.enabled and game in playable,
-            "cooldown_seconds": config.cooldown_seconds,
-            "next_play_at": await next_spin_at(db, ctx.guest, config) if registered else None,
+            # Пока в клубе нечего выиграть, игры гостю не показываем, даже включённые.
+            "enabled": config.enabled and has_prize,
+            "cooldown_seconds": ctx.club.cooldown_seconds,
+            "next_play_at": wait_until,
         })
     return games
 
@@ -121,9 +122,7 @@ async def games_json(db: AsyncSession, ctx: MiniAppContext, registered: bool) ->
 async def me(ctx: Context, db: Db) -> dict:
     registered = ctx.guest is not None and is_registered(ctx.guest)
     config = await wheel_config(db, ctx.club.id)
-    wait_until = (
-        await next_spin_at(db, ctx.guest, config) if registered and config is not None else None
-    )
+    wait_until = await next_spin_at(db, ctx.guest, ctx.club) if registered else None
     games = await games_json(db, ctx, registered)
     await db.commit()  # game_configs мог дописать недостающие настройки
     return {
@@ -139,7 +138,7 @@ async def me(ctx: Context, db: Db) -> dict:
         "available": await is_available(db, ctx.club),
         "wheel": {
             "enabled": config is not None and config.enabled,
-            "cooldown_seconds": config.cooldown_seconds if config else None,
+            "cooldown_seconds": ctx.club.cooldown_seconds,
             "next_spin_at": wait_until,
         },
         "branding": branding.resolved(ctx.club),
@@ -156,25 +155,25 @@ async def consent(ctx: Context, db: Db) -> dict:
     return {"registered": is_registered(guest), "has_consent": True}
 
 
-async def visible_options(db: AsyncSession, club: Club, game: GameType) -> list[PrizeOption]:
+async def visible_options(db: AsyncSession, club: Club) -> list[PrizeOption]:
     """Призы, которые можно выиграть. Приз с шансом 0 гостю не показываем: иначе он выглядел бы
     «очень редким», хотя выпасть не может."""
-    return [o for o in await game_options(db, club.id, game) if o.weight > 0]
+    return [o for o in await prize_options(db, club.id) if o.weight > 0]
 
 
-async def prizes_of(db: AsyncSession, club: Club, game: GameType) -> list[dict]:
-    options = await visible_options(db, club, game)
+async def prizes_of(db: AsyncSession, club: Club) -> list[dict]:
+    options = await visible_options(db, club)
     return [option_json(o, options) for o in options]
 
 
 @router.get("/wheel")
 async def wheel(ctx: Context, db: Db) -> dict:
-    return {"sectors": await prizes_of(db, ctx.club, GameType.WHEEL)}
+    return {"sectors": await prizes_of(db, ctx.club)}
 
 
 @router.get("/games/{game}")
 async def game_prizes(game: GameType, ctx: Context, db: Db) -> dict:
-    return {"prizes": await prizes_of(db, ctx.club, game)}
+    return {"prizes": await prizes_of(db, ctx.club)}
 
 
 class PlayRequest(BaseModel):
@@ -210,7 +209,7 @@ async def do_play(game: GameType, ctx: Context, db: Db, body: Annotated[PlayRequ
     if result.code is not None:
         await send_prize_code(ctx.bot, ctx.user.id, ctx.club, result.option, result.code)
 
-    options = await visible_options(db, ctx.club, game)
+    options = await visible_options(db, ctx.club)
     prize = option_json(result.option, options)
     return {
         "prize": prize,

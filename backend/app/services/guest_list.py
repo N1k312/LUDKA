@@ -13,7 +13,7 @@ from app.models import Club, Guest, Play, PrizeCode
 from app.services import clubs
 from app.services.codes import CodeStatus, code_status
 from app.services.guests import is_registered
-from app.services.wheel import GAME_TITLES, next_spin_at
+from app.services.wheel import next_spin_at
 
 PAGE_SIZE = 8
 SEARCH_LIMIT = 10
@@ -33,7 +33,8 @@ class GuestCard:
     redeemed: int = 0
     expired: int = 0
     # Включённые игры: (название, когда можно сыграть; None — сейчас).
-    next_play: list[tuple[str, datetime | None]] = field(default_factory=list)
+    games_on: bool = False  # включена хотя бы одна игра
+    next_play: datetime | None = None  # когда можно играть снова; None — сейчас
     recent_codes: list[tuple[PrizeCode, CodeStatus]] = field(default_factory=list)
 
 
@@ -127,15 +128,12 @@ async def card(db: AsyncSession, club: Club, guest_id: int) -> GuestCard | None:
         .order_by(PrizeCode.created_at.desc())
     ))
     statuses = [code_status(c, now) for c in codes]
-    next_play = []
-    if is_registered(row.guest):
-        for game, config in (await clubs.game_configs(db, club)).items():
-            if config.enabled:
-                next_play.append((GAME_TITLES[game], await next_spin_at(db, row.guest, config)))
+    games_on = any(c.enabled for c in (await clubs.game_configs(db, club)).values())
     return GuestCard(
         row=row,
         redeemed=statuses.count(CodeStatus.REDEEMED),
         expired=statuses.count(CodeStatus.EXPIRED),
-        next_play=next_play,
+        games_on=games_on,
+        next_play=await next_spin_at(db, row.guest, club),
         recent_codes=list(zip(codes, statuses))[:5],
     )

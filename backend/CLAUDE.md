@@ -13,7 +13,7 @@
 | `app/bots/` | `handlers.py` гость, `admin.py` админ-панель, `prize_editor.py` «🎮 Игры и призы», `setup.py` подключение/настройка бота, `registry.py` кэш `Bot`, `notify.py` сообщения вне диалога, `dispatcher.py` порядок роутеров |
 | `app/platform_bot/` | пульт: `handlers.py`, `setup.py` (вебхук, секрет), `dispatcher.py` |
 | `app/services/` | логика без Telegram: `wheel` (все три игры: `play`, лимиты, `GAMES`), `prizes` (редактор призов, редкость), `clubs` (клубы, настройки игр), `codes`, `redemption`, `guests`, `guest_list`, `staff`, `subscription`, `branding`, `stats`, `tunnel`, `qr` |
-| `app/cli.py` | консольные команды владельца платформы (`python -m app.cli --help`) — запасной путь, призы и лимит только для колеса |
+| `app/cli.py` | консольные команды владельца платформы (`python -m app.cli --help`) — запасной путь, призы и лимит общие для всех игр |
 | `migrations/versions/` | миграции Alembic |
 | `tests/`, `tests/audit/` | тесты (см. docs/testing.md) |
 
@@ -23,6 +23,6 @@
 - Ответы ботов — HTML (`parse_mode` по умолчанию), пользовательские строки — `html.quote`.
 - Даты в базе — UTC, в сообщениях — часовой пояс клуба (`bots/notify.py::local_datetime`).
 - Новые `callback_data`: префиксы `p:` (пульт, `Nav`), `g:` (гости), `pz:` (игры и призы клуба), `redeem:`, `staff:rm:`, `admin:`, `consent:`, `guest:` — ≤ 64 байт.
-- Призы и настройки игр — всегда с указанием игры (`GameType`); без него функции работают с колесом.
+- Призы и лимит — общие для всех игр клуба (`clubs.active_prizes`, `clubs.cooldown_seconds`); `GameType` нужен только для выключателя игры и записи `plays`.
 - Ошибки Telegram после записи в базу не должны откатывать запись: `await db.commit()` до ответа или `suppress(TelegramAPIError)`.
 - Venv: `.venv/Scripts/python` (Windows). Вывод тестов — с `PYTHONIOENCODING=utf-8`.

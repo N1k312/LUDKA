@@ -25,7 +25,6 @@ from app.models import (
     Club,
     ClubBot,
     ClubStaff,
-    GameType,
     Guest,
     PrizeCode,
     PrizeOption,
@@ -229,7 +228,7 @@ async def test_platform_owner_manages_every_club(session, telegram, client, bot_
 
 async def test_platform_owner_can_redeem_codes(session, bot_a):
     club_id = bot_a.club_bot.club_id
-    option = PrizeOption(club_id=club_id, game_type=GameType.WHEEL, title="Энергетик", weight=1)
+    option = PrizeOption(club_id=club_id, title="Энергетик", weight=1)
     guest = Guest(club_id=club_id, telegram_id=555, phone="+77010001285", consent_at=datetime.now(UTC))
     session.add_all([option, guest])
     await session.flush()

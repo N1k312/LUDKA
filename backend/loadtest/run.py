@@ -41,7 +41,7 @@ from sqlalchemy import func, select, text  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine  # noqa: E402
 
 from app.crypto import encrypt  # noqa: E402
-from app.models import BotStatus, ClubBot, ClubStaff, GameType, Guest, PrizeCode, StaffRole  # noqa: E402
+from app.models import BotStatus, ClubBot, ClubStaff, Guest, PrizeCode, StaffRole  # noqa: E402
 from app.services import clubs  # noqa: E402
 from tests.botkit import callback_update, message_update  # noqa: E402
 
@@ -49,14 +49,9 @@ BOT_ID = 777000777
 TOKEN = "777000777:AALoadTestFakeTokenNotReal_abcdefghij"
 ADMIN = 900001
 GUEST_BASE = 10_000_000
-PRIZES = {
-    GameType.WHEEL: [("🎮", "1 час игры", 30, False), ("🥤", "Энергетик", 25, False), ("💸", "Скидка 10%", 15, False),
-                     ("🏆", "3 часа игры", 5, False), ("😔", "Повезёт в следующий раз", 25, True)],
-    GameType.CUPS: [("🍟", "Чипсы", 35, False), ("🥤", "Кола", 25, False), ("🎮", "Час игры", 10, False),
-                    (None, "Пусто", 30, True)],
-    GameType.CASE: [("⚡", "Энергетик", 40, False), ("💸", "Скидка 20%", 25, False), ("🎮", "2 часа игры", 10, False),
-                    ("👑", "Ночь в VIP", 3, False), (None, "Пусто", 22, True)],
-}
+# Один список на все игры.
+PRIZES = [("🎮", "1 час игры", 30, False), ("🥤", "Энергетик", 25, False), ("💸", "Скидка 10%", 15, False),
+          ("🏆", "3 часа игры", 5, False), ("😔", "Повезёт в следующий раз", 25, True)]
 GAMES = ["wheel", "cups", "case"]
 # Одновременно играющих гостей → сколько «заходов» (открыл → посмотрел призы → сыграл → мои призы).
 LEVELS = [(1, 60), (10, 300), (50, 600), (100, 800), (200, 1000)]
@@ -184,9 +179,9 @@ class Stats:
 async def seed(engine, guests: int) -> str:
     async with AsyncSession(engine) as db:
         club = await clubs.create_club(db, "Нагрузочный клуб")
-        for game, rows in PRIZES.items():
-            for emoji, title, weight, empty in rows:
-                await clubs.add_prize(db, club, title, weight, emoji, is_empty=empty, game=game)
+        for emoji, title, weight, empty in PRIZES:
+            await clubs.add_prize(db, club, title, weight, emoji, is_empty=empty)
+        for game in GAMES:
             await clubs.set_game_enabled(db, club, game, True)
         secret = secrets.token_hex(16)
         db.add(ClubBot(bot_id=BOT_ID, club_id=club.id, username="loadtest_bot", token_encrypted=encrypt(TOKEN),

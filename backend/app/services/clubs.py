@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,23 +25,22 @@ from app.models import (
 )
 from app.services import subscription
 
-WHEEL_COOLDOWN_SECONDS = 7 * 24 * 3600
+DEFAULT_COOLDOWN_SECONDS = 7 * 24 * 3600
 DEFAULT_TIMEZONE = "Asia/Almaty"
 
 
 async def create_club(db: AsyncSession, name: str, timezone: str = DEFAULT_TIMEZONE) -> Club:
-    """Клуб с пробным периодом и тремя играми (раз в 7 дней), без призов.
+    """Клуб с пробным периодом и тремя играми (одна игра раз в 7 дней), без призов.
 
     Колесо включено, стаканчики и кейс выключены: клуб включает их, когда добавит призы.
     """
     ZoneInfo(timezone)  # неверный часовой пояс — ошибка сразу, а не при показе дат
-    club = Club(name=name.strip(), timezone=timezone)
+    club = Club(name=name.strip(), timezone=timezone, cooldown_seconds=DEFAULT_COOLDOWN_SECONDS)
     db.add(club)
     await db.flush()
     db.add(subscription.new_trial(club.id))
     for game in GameType:
-        db.add(GameConfig(club_id=club.id, game_type=game, cooldown_seconds=WHEEL_COOLDOWN_SECONDS,
-                          enabled=game == GameType.WHEEL))
+        db.add(GameConfig(club_id=club.id, game_type=game, enabled=game == GameType.WHEEL))
     await db.flush()
     return club
 
@@ -82,32 +81,30 @@ async def game_configs(db: AsyncSession, club: Club) -> dict[GameType, GameConfi
     if missing:
         await db.execute(
             pg_insert(GameConfig)
-            .values([{"club_id": club.id, "game_type": game, "cooldown_seconds": WHEEL_COOLDOWN_SECONDS,
-                      "enabled": False} for game in missing])
+            .values([{"club_id": club.id, "game_type": game, "enabled": False} for game in missing])
             .on_conflict_do_nothing()
         )
         rows = {GameType(c.game_type): c for c in await db.scalars(query)}
     return {game: rows[game] for game in GameType}
 
 
-async def playable_games(db: AsyncSession, club: Club) -> set[GameType]:
-    """Игры, в которых есть что выиграть: хотя бы один активный приз с промокодом и шансом больше 0."""
-    rows = await db.scalars(
-        select(PrizeOption.game_type).distinct().where(
+async def has_code_prize(db: AsyncSession, club: Club) -> bool:
+    """Есть что выиграть: хотя бы один активный приз с промокодом и шансом больше 0."""
+    return bool(await db.scalar(
+        select(exists().where(
             PrizeOption.club_id == club.id,
             PrizeOption.active.is_(True),
             PrizeOption.is_empty.is_(False),
             PrizeOption.weight > 0,
-        )
-    )
-    return {GameType(game) for game in rows}
+        ))
+    ))
 
 
 async def set_game_enabled(db: AsyncSession, club: Club, game: GameType, enabled: bool) -> GameConfig:
     configs = await game_configs(db, club)
     if enabled:
-        if game not in await playable_games(db, club):
-            raise GameSettingError("Сначала добавьте в эту игру хотя бы один приз с промокодом.")
+        if not await has_code_prize(db, club):
+            raise GameSettingError("Сначала добавьте хотя бы один приз с промокодом.")
     elif not any(c.enabled for g, c in configs.items() if g != game):
         raise GameSettingError("Хотя бы одна игра должна оставаться включённой.")
     configs[game].enabled = enabled
@@ -123,7 +120,6 @@ async def add_prize(
     emoji: str | None = None,
     is_empty: bool = False,
     ttl_days: int = 14,
-    game: GameType = GameType.WHEEL,
 ) -> PrizeOption:
     position = await db.scalar(
         select(func.coalesce(func.max(PrizeOption.position) + 1, 0)).where(
@@ -131,7 +127,7 @@ async def add_prize(
         )
     )
     prize = PrizeOption(
-        club_id=club.id, game_type=game, title=title.strip(), emoji=emoji,
+        club_id=club.id, title=title.strip(), emoji=emoji,
         weight=weight, is_empty=is_empty, ttl_days=ttl_days, position=position,
     )
     db.add(prize)
@@ -139,22 +135,19 @@ async def add_prize(
     return prize
 
 
-async def active_prizes(db: AsyncSession, club: Club, game: GameType = GameType.WHEEL) -> list[PrizeOption]:
+async def active_prizes(db: AsyncSession, club: Club) -> list[PrizeOption]:
+    """Призы клуба — один список на все игры."""
     return list(await db.scalars(
         select(PrizeOption)
-        .where(PrizeOption.club_id == club.id, PrizeOption.game_type == game, PrizeOption.active.is_(True))
+        .where(PrizeOption.club_id == club.id, PrizeOption.active.is_(True))
         .order_by(PrizeOption.position, PrizeOption.id)
     ))
 
 
-async def set_cooldown(db: AsyncSession, club: Club, seconds: int, game: GameType = GameType.WHEEL) -> GameConfig:
-    config = await db.get(GameConfig, (club.id, game))
-    if config is None:
-        config = GameConfig(club_id=club.id, game_type=game, enabled=game == GameType.WHEEL)
-        db.add(config)
-    config.cooldown_seconds = seconds
+async def set_cooldown(db: AsyncSession, club: Club, seconds: int) -> None:
+    """Лимит клуба — один на все игры."""
+    club.cooldown_seconds = seconds
     await db.flush()
-    return config
 
 
 def split_emoji(text: str) -> tuple[str | None, str]:
@@ -174,14 +167,12 @@ async def club_summary(db: AsyncSession, club: Club) -> dict:
     """Всё, что показывается в карточке клуба."""
     club_bot = await db.scalar(select(ClubBot).where(ClubBot.club_id == club.id))
     sub = await db.get(Subscription, club.id)
-    config = await db.get(GameConfig, (club.id, GameType.WHEEL))
     prizes = await active_prizes(db, club)
     staff = list(await db.scalars(select(ClubStaff).where(ClubStaff.club_id == club.id)))
     owner = next((s for s in staff if s.role == StaffRole.OWNER), None)
     return {
         "bot": club_bot,
         "subscription": sub,
-        "config": config,
         "prizes": prizes,
         "owner": owner,
         "admins": [s for s in staff if s.role == StaffRole.ADMIN],

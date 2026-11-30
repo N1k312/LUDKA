@@ -17,7 +17,6 @@ from app.models import (
     Club,
     ClubBot,
     ClubStaff,
-    GameType,
     Guest,
     PrizeCode,
     PrizeOption,
@@ -39,7 +38,7 @@ async def make_club(db: AsyncSession, name: str, token: str, admin_id: int) -> t
     club = Club(name=name)
     db.add(club)
     await db.flush()
-    option = PrizeOption(club_id=club.id, game_type=GameType.WHEEL, title="Энергетик", emoji="🥤", weight=1)
+    option = PrizeOption(club_id=club.id, title="Энергетик", emoji="🥤", weight=1)
     db.add_all([option, ClubStaff(club_id=club.id, telegram_id=admin_id, role=StaffRole.ADMIN)])
     await db.flush()
     await connect_bot(db, club, token)

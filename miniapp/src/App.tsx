@@ -68,12 +68,16 @@ export function App() {
   useEffect(() => {
     const button = tg?.BackButton;
     if (!inTelegram || !button) return;
-    const back = () => (game ? setGame(null) : setTab("games"));
+    const back = () => {
+      if (!game) return setTab("games");
+      setGame(null);
+      load(); // лимит один на все игры — таймеры в лобби должны быть свежими
+    };
     if (tab === "games" && !game) button.hide();
     else button.show();
     button.onClick(back);
     return () => button.offClick(back);
-  }, [tab, game]);
+  }, [tab, game, load]);
 
   if (error) {
     const offline = error.code === "network";
@@ -126,7 +130,10 @@ export function App() {
             key={current.type}
             me={me}
             game={current}
-            onBack={() => setGame(null)}
+            onBack={() => {
+              setGame(null);
+              load();
+            }}
             onChanged={load}
             onShowPrizes={() => switchTab("prizes")}
           />
@@ -148,7 +155,8 @@ export function App() {
 
 function Lobby({ me, onOpen }: { me: Me; onOpen: (game: GameType) => void }) {
   const games = me.games.filter((g) => g.enabled);
-  const now = useNow(games.some((g) => g.next_play_at) ? 1000 : null);
+  const waiting = games.some((g) => g.next_play_at);
+  const now = useNow(waiting ? 1000 : null);
 
   if (!me.available) {
     return (
@@ -163,7 +171,9 @@ function Lobby({ me, onOpen }: { me: Me; onOpen: (game: GameType) => void }) {
     <>
       <div className="hero">
         <h2>Привет, {me.guest.first_name}!</h2>
-        <p className="muted">Выбирайте игру — у каждой свой таймер.</p>
+        <p className="muted">
+          {games.length > 1 ? "Выбирайте любую игру — попытка одна на все." : "Играйте и выигрывайте призы клуба."}
+        </p>
       </div>
       <div className="games">
         {games.map((g) => {

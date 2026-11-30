@@ -155,7 +155,7 @@ async def test_f04_cooldown_set_from_platform_applies(session, telegram, client,
     session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)))
     h = api(TOKEN_A, BOT_A, GUEST)
 
-    await pbot.send(nav("game_cd", club.id, 60 * 10))
+    await pbot.send(nav("cooldown", club.id, 60))
     first = (await client.post("/api/spin", headers=h)).json()
     blocked = await client.post("/api/spin", headers=h)
     await session.execute(update(Play).values(played_at=Play.played_at - timedelta(seconds=61)))
@@ -293,7 +293,7 @@ async def test_f12_platform_card_reflects_state(session, telegram, pbot):
     await pbot.send(nav("club", club.id))
     card = pbot.texts()[-1]
 
-    for fragment in ("Arena", "@test_club_bot", "пробный период", "раз в 7 дн.", "призов 2", "сумма весов 100", "Аня"):
+    for fragment in ("Arena", "@test_club_bot", "пробный период", "раз в 7 дн.", "Призов: 2", "сумма весов 100", "Аня"):
         assert fragment in card, fragment
     assert "⚠️" not in card
 
