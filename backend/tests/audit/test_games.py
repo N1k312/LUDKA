@@ -67,6 +67,40 @@ async def test_me_lists_games_with_timers(session, telegram, client):
     assert all(g["next_play_at"] is None for g in games)
 
 
+async def visible(client):
+    games = (await client.get("/api/me", headers=h())).json()["games"]
+    return [g["type"] for g in games if g["enabled"]]
+
+
+async def test_game_without_prizes_is_hidden_from_guest(session, telegram, client):
+    """Колесо нового клуба включено, но без призов гость его не видит, пока приз не добавят."""
+    club, _ = await club_with_bot(session, "Arena", TOKEN_A, prizes=())
+    assert await visible(client) == []
+
+    await clubs.add_prize(session, club, "Пусто", 10, None, is_empty=True)
+    await clubs.add_prize(session, club, "Приманка", 0, "💎")
+    assert await visible(client) == []  # выиграть всё ещё нечего
+
+    prize = await clubs.add_prize(session, club, "1 час", 10, "🎮")
+    assert await visible(client) == ["wheel"]
+
+    prize.active = False
+    await session.flush()
+    assert await visible(client) == []
+
+
+async def test_other_club_or_game_prizes_do_not_show_game(session, telegram, client):
+    """Призы другого клуба или другой игры не делают колесо видимым; настройка «включено» не меняется."""
+    club, _ = await club_with_bot(session, "Arena", TOKEN_A, prizes=())
+    await club_with_bot(session, "Другой", TOKEN_B)
+    await clubs.add_prize(session, club, "Приз", 10, "🎁", game=GameType.CUPS)
+    assert await visible(client) == []
+
+    await clubs.set_game_enabled(session, club, GameType.CUPS, True)
+    assert await visible(client) == ["cups"]
+    assert (await clubs.game_configs(session, club))[GameType.WHEEL].enabled
+
+
 # --- Редкость вместо шансов ------------------------------------------------------------------
 
 

@@ -64,7 +64,7 @@ app.include_router(platform.router)  # /tg/platform — раньше /tg/{bot_id
 app.include_router(telegram.router)
 app.include_router(miniapp.router)
 
-# Картинки оформления клубов (логотипы, баннеры). Наружу их пропускает веб-сервер.
+# Картинки оформления клубов (логотипы). Наружу их пропускает веб-сервер.
 Path(get_settings().media_dir).mkdir(parents=True, exist_ok=True)
 app.mount("/media", StaticFiles(directory=get_settings().media_dir), name="media")
 

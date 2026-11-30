@@ -102,13 +102,15 @@ def option_json(o: PrizeOption, options: list[PrizeOption]) -> dict:
 
 async def games_json(db: AsyncSession, ctx: MiniAppContext, registered: bool) -> list[dict]:
     configs = await clubs.game_configs(db, ctx.club)
+    playable = await clubs.playable_games(db, ctx.club)
     games = []
     for game in GAMES:
         config = configs[game]
         games.append({
             "type": game.value,
             "title": GAME_TITLES[game],
-            "enabled": config.enabled,
+            # Игру без призов гостю не показываем, даже если она включена (колесо нового клуба).
+            "enabled": config.enabled and game in playable,
             "cooldown_seconds": config.cooldown_seconds,
             "next_play_at": await next_spin_at(db, ctx.guest, config) if registered else None,
         })

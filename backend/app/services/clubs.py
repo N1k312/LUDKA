@@ -90,11 +90,23 @@ async def game_configs(db: AsyncSession, club: Club) -> dict[GameType, GameConfi
     return {game: rows[game] for game in GameType}
 
 
+async def playable_games(db: AsyncSession, club: Club) -> set[GameType]:
+    """Игры, в которых есть что выиграть: хотя бы один активный приз с промокодом и шансом больше 0."""
+    rows = await db.scalars(
+        select(PrizeOption.game_type).distinct().where(
+            PrizeOption.club_id == club.id,
+            PrizeOption.active.is_(True),
+            PrizeOption.is_empty.is_(False),
+            PrizeOption.weight > 0,
+        )
+    )
+    return {GameType(game) for game in rows}
+
+
 async def set_game_enabled(db: AsyncSession, club: Club, game: GameType, enabled: bool) -> GameConfig:
     configs = await game_configs(db, club)
     if enabled:
-        prizes = await active_prizes(db, club, game)
-        if not any(p.weight > 0 and not p.is_empty for p in prizes):
+        if game not in await playable_games(db, club):
             raise GameSettingError("Сначала добавьте в эту игру хотя бы один приз с промокодом.")
     elif not any(c.enabled for g, c in configs.items() if g != game):
         raise GameSettingError("Хотя бы одна игра должна оставаться включённой.")

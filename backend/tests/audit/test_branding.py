@@ -81,8 +81,8 @@ def test_prefix_is_normalized_and_reset_keeps_it(media):
 
 def test_new_image_replaces_old_file(media):
     club = Club(id=8, name="А")
-    first = branding.set_image(club, "banner", PNG)
-    second = branding.set_image(club, "banner", PNG + b"\x01")
+    first = branding.set_image(club, "logo", PNG)
+    second = branding.set_image(club, "logo", PNG + b"\x01")
     assert not first.exists() and second.exists()
 
 
@@ -144,12 +144,12 @@ async def test_platform_rejects_bad_prefix_and_non_image(session, pbot, media):
     await pbot.send(say("1A"))
     assert "латинских" in pbot.texts()[-1]
 
-    await pbot.send(nav("brand_image", club.id, 1))
+    await pbot.send(nav("brand_image", club.id, 0))
     await pbot.send(message_update(user_id=9000, document={"file_id": "d", "file_unique_id": "d",
                                                             "mime_type": "application/pdf", "file_size": 10}))
     assert "Нужна картинка" in pbot.texts()[-1]
     await session.refresh(club)
-    assert branding.code_prefix(club) == "GG" and branding.image_path(club, "banner") is None
+    assert branding.code_prefix(club) == "GG" and branding.image_path(club, "logo") is None
 
 
 # --- API Mini App: оформление и регистрация ------------------------------------------------
@@ -188,7 +188,7 @@ async def test_consent_requires_auth(session, telegram, client):
     assert await session.scalar(select(Guest)) is None
 
 
-# --- Бот клуба: приветствие, кнопки, баннер ----------------------------------------------
+# --- Бот клуба: приветствие, кнопки ----------------------------------------------
 
 
 async def test_welcome_buttons_and_rules_callback(session, telegram, client):
@@ -207,15 +207,30 @@ async def test_welcome_buttons_and_rules_callback(session, telegram, client):
     assert "Раз в неделю" in rules.text
 
 
-async def test_banner_sent_as_photo(session, telegram, client, media):
+async def test_no_banner_for_guest(session, telegram, client, media):
+    """Баннеров больше нет: даже со старой записью в оформлении приветствие — обычный текст."""
     club, club_bot = await club_with_bot(session, "Arena", TOKEN_A)
-    branding.set_image(club, "banner", PNG)
+    club.branding = {"banner": "banner-old.png"}
+    (media / str(club.id)).mkdir()
+    (media / str(club.id) / "banner-old.png").write_bytes(PNG)
     await session.flush()
 
-    await BotClient(client, telegram, club_bot).send(message_update("/start", user_id=GUEST))
+    [hello] = await BotClient(client, telegram, club_bot).send(message_update("/start", user_id=GUEST))
 
-    [photo] = telegram.of(methods.SendPhoto)
-    assert "Привет" in photo.caption and photo.reply_markup.keyboard[0][0].request_contact
+    assert telegram.of(methods.SendPhoto) == []
+    assert "Привет" in hello.text and hello.reply_markup.keyboard[0][0].request_contact
+
+
+async def test_platform_has_no_banner_button(session, pbot, media):
+    club = await clubs.create_club(session, "Arena")
+    await pbot.send(nav("brand", club.id))
+    menu = pbot.telegram.of(methods.EditMessageText)[-1]
+    labels = [b.text for row in menu.reply_markup.inline_keyboard for b in row]
+    assert "🖼 Логотип" in labels and not any("Баннер" in t for t in labels)
+    assert "баннер" not in menu.text.lower()
+
+    await pbot.send(nav("brand_image", club.id, 1))  # кнопка из старого сообщения
+    assert "Баннеров больше нет" in pbot.telegram.of(methods.AnswerCallbackQuery)[-1].text
 
 
 # --- Админ-панель: кто погасил, «Сегодня», «Следующий» ------------------------------------

@@ -847,7 +847,7 @@ async def game_cooldown(callback: CallbackQuery, callback_data: Nav, db: AsyncSe
 
 PALETTE_KEYS = list(branding.PALETTES)
 TEXT_KEYS = list(branding.TEXT_KINDS)
-IMAGE_TITLES = {"logo": "Логотип", "banner": "Баннер приветствия"}
+IMAGE_TITLES = {"logo": "Логотип"}
 
 
 def brand_view(club: Club) -> tuple[str, InlineKeyboardMarkup]:
@@ -859,8 +859,7 @@ def brand_view(club: Club) -> tuple[str, InlineKeyboardMarkup]:
         f"Палитра: {branding.PALETTES[b['palette']]['title']}",
         f"Надпись в центре колеса: {html.quote(b['hub_label'])}",
         f"Префикс промокодов: {b['code_prefix']} (новые коды: <code>{b['code_prefix']}-XXXXXX</code>)",
-        f"Логотип: {'есть' if branding.image_path(club, 'logo') else 'нет'} · "
-        f"баннер: {'есть' if branding.image_path(club, 'banner') else 'нет'}",
+        f"Логотип: {'есть' if branding.image_path(club, 'logo') else 'нет'}",
         "Тексты: " + ", ".join(f"{title.lower()} — {'свой' if texts.get(k) else 'стандартный'}"
                                for k, title in branding.TEXT_KINDS.items()),
         "",
@@ -870,7 +869,7 @@ def brand_view(club: Club) -> tuple[str, InlineKeyboardMarkup]:
     keyboard = kb(
         [btn("🎨 Палитра", "brand_palettes", c), btn("🔤 Надпись колеса", "brand_hub", c)],
         [btn("🏷 Префикс кодов", "brand_prefix", c), btn("✍️ Тексты", "brand_texts", c)],
-        [btn("🖼 Логотип", "brand_image", c, 0), btn("🌅 Баннер", "brand_image", c, 1)],
+        [btn("🖼 Логотип", "brand_image", c, 0)],
         [btn("↩️ Сбросить", "brand_reset", c), btn("⬅️ К клубу", "club", c)],
     )
     return "\n".join(lines), keyboard
@@ -959,11 +958,13 @@ async def brand_text(callback: CallbackQuery, callback_data: Nav, state: FSMCont
 
 @router.callback_query(Nav.filter(F.action == "brand_image"))
 async def brand_image(callback: CallbackQuery, callback_data: Nav, state: FSMContext) -> None:
-    kind = branding.IMAGE_KINDS[1 if callback_data.arg else 0]
+    if callback_data.arg:  # «Баннер» в старых сообщениях пульта
+        await callback.answer("Баннеров больше нет, остался логотип", show_alert=True)
+        return
+    kind = "logo"
     await state.set_state(PF.brand_image)
     await state.update_data(club_id=callback_data.club_id, kind=kind)
-    hint = ("Квадратный, лучше на прозрачном или однотонном фоне — он показывается в шапке Mini App."
-            if kind == "logo" else "Горизонтальный, примерно 16:9 — он приходит гостю вместе с приветствием.")
+    hint = "Квадратный, лучше на прозрачном или однотонном фоне — он показывается в шапке Mini App."
     await show(callback, f"🖼 {IMAGE_TITLES[kind]}: отправьте картинку фото или файлом (JPG, PNG, до 5 МБ). {hint}",
                kb([btn("⬅️ Оформление", "brand", callback_data.club_id)]))
 
@@ -971,7 +972,7 @@ async def brand_image(callback: CallbackQuery, callback_data: Nav, state: FSMCon
 @router.callback_query(Nav.filter(F.action == "brand_reset"))
 async def brand_reset(callback: CallbackQuery, callback_data: Nav) -> None:
     c = callback_data.club_id
-    await show(callback, "Сбросить оформление (палитру, надпись, тексты, логотип и баннер) к стандартному? "
+    await show(callback, "Сбросить оформление (палитру, надпись, тексты и логотип) к стандартному? "
                          "Префикс промокодов останется.",
                kb([btn("Да, сбросить", "brand_reset_yes", c), btn("Нет", "brand", c)]))
 

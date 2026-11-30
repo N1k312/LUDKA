@@ -1,7 +1,7 @@
 """Оформление клуба: палитра, надпись в центре колеса, префикс промокодов, тексты, картинки.
 
 Хранится в clubs.branding (JSONB). Пустое поле — оформление по умолчанию, как было раньше.
-Картинки (логотип, баннер) лежат на сервере в MEDIA_DIR/<club_id>/ и раздаются по /media/...
+Картинки (логотип) лежат на сервере в MEDIA_DIR/<club_id>/ и раздаются по /media/...
 Ссылки на файлы Telegram не используются: в них есть токен бота.
 """
 
@@ -18,7 +18,7 @@ DEFAULT_CODE_PREFIX = "GG"
 HUB_LABEL_MAX = 4
 TEXT_MAX = 300
 IMAGE_MAX_BYTES = 5 * 1024 * 1024
-IMAGE_KINDS = ("logo", "banner")
+IMAGE_KINDS = ("logo",)
 TEXT_KINDS = {
     "welcome": "Приветствие",
     "win": "Выигрыш",
@@ -120,7 +120,7 @@ def _image_extension(content: bytes) -> str:
 
 
 def set_image(club: Club, kind: str, content: bytes) -> Path:
-    """Сохраняет логотип или баннер; прежний файл того же вида удаляется."""
+    """Сохраняет логотип; прежний файл удаляется."""
     if kind not in IMAGE_KINDS:
         raise BrandingError("Неизвестная картинка")
     if len(content) > IMAGE_MAX_BYTES:
