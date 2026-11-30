@@ -1,7 +1,6 @@
 """Этап 1.5: оформление клуба, префикс промокодов, регистрация из Mini App, приветствие, админ-панель."""
 
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from aiogram import methods
@@ -9,8 +8,6 @@ from sqlalchemy import select
 
 from app.bots.admin import NEXT_CALLBACK, REDEEM_PREFIX, TODAY_BUTTON
 from app.bots.handlers import RULES_CALLBACK
-from app.config import get_settings
-from app.main import app
 from app.models import Club, ClubStaff, Guest, PrizeCode, StaffRole
 from app.services import branding, clubs
 from app.services.redemption import normalize_code
@@ -19,16 +16,6 @@ from tests.botkit import BotClient, callback_update, contact_update, message_upd
 
 GUEST, ADMIN, OTHER_ADMIN = 555, 1001, 1002
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
-
-
-@pytest.fixture
-def media(tmp_path: Path, monkeypatch) -> Path:
-    """Картинки клубов — во временную папку, и раздача /media оттуда же."""
-    monkeypatch.setattr(get_settings(), "media_dir", str(tmp_path))
-    static = next(r for r in app.routes if getattr(r, "name", "") == "media").app
-    monkeypatch.setattr(static, "directory", str(tmp_path))
-    monkeypatch.setattr(static, "all_directories", [str(tmp_path)])
-    return tmp_path
 
 
 def photo_update(file_id: str, user_id: int) -> dict:
@@ -42,12 +29,12 @@ def photo_update(file_id: str, user_id: int) -> dict:
 
 def test_defaults_without_branding():
     b = branding.resolved(Club(id=1, name="А"))
-    assert b["palette"] == "classic" and b["hub_label"] == "GG" and b["code_prefix"] == "GG"
+    assert b["palette"] == "classic" and b["code_prefix"] == "GG"
     assert b["logo_url"] is None and b["customized"] is False
 
 
 @pytest.mark.parametrize("setter,value", [
-    (branding.set_palette, "rainbow"), (branding.set_hub_label, "ABCDE"), (branding.set_hub_label, "  "),
+    (branding.set_palette, "rainbow"),
     (branding.set_code_prefix, "C"), (branding.set_code_prefix, "C4"), (branding.set_code_prefix, "КЛ"),
     (branding.set_code_prefix, "ABCDE"),
 ])
@@ -56,10 +43,8 @@ def test_invalid_values_rejected(setter, value):
         setter(Club(id=1, name="А"), value)
 
 
-def test_text_and_image_validation(media):
+def test_image_validation(media):
     club = Club(id=1, name="А")
-    with pytest.raises(branding.BrandingError):
-        branding.set_text(club, "win", "x" * (branding.TEXT_MAX + 1))
     with pytest.raises(branding.BrandingError):
         branding.set_image(club, "logo", b"GIF89a not allowed")
     with pytest.raises(branding.BrandingError):
@@ -121,19 +106,15 @@ async def test_platform_branding_flow(session, pbot, media, client):
                .reply_markup.inline_keyboard for b in row)
 
     await pbot.send(nav("brand_palette", club.id, list(branding.PALETTES).index("neon")))
-    await pbot.send(nav("brand_hub", club.id))
-    await pbot.send(say("⚡"))
     await pbot.send(nav("brand_prefix", club.id))
     await pbot.send(say("ca"))
-    await pbot.send(nav("brand_text", club.id, list(branding.TEXT_KINDS).index("win")))
-    await pbot.send(say("Красава!"))
     pbot.telegram.files["logo-file"] = PNG
     await pbot.send(nav("brand_image", club.id, 0))
     await pbot.send(photo_update("logo-file", user_id=9000))
 
     await session.refresh(club)
     b = branding.resolved(club)
-    assert (b["palette"], b["hub_label"], b["code_prefix"], b["texts"]["win"]) == ("neon", "⚡", "CA", "Красава!")
+    assert (b["palette"], b["code_prefix"]) == ("neon", "CA")
     assert b["logo_url"] and (await client.get(b["logo_url"])).content == PNG
     assert "Сохранено" in pbot.texts()[-1] or "сохранён" in pbot.texts()[-1]
 
@@ -193,7 +174,8 @@ async def test_consent_requires_auth(session, telegram, client):
 
 async def test_welcome_buttons_and_rules_callback(session, telegram, client):
     club, club_bot = await club_with_bot(session, "Arena", TOKEN_A, rules="Раз в неделю")
-    branding.set_text(club, "welcome", "Ждём на турнире в пятницу!")
+    # Свои тексты и надпись колеса из старых настроек больше не действуют.
+    club.branding = {"hub_label": "CA", "texts": {"welcome": "Старый текст", "win": "w", "lose": "l"}}
     session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)))
     await session.flush()
     bot = BotClient(client, telegram, club_bot)
@@ -203,7 +185,9 @@ async def test_welcome_buttons_and_rules_callback(session, telegram, client):
 
     labels = [b.text for row in welcome.reply_markup.inline_keyboard for b in row]
     assert labels == ["Играть", "Мои призы", "Правила"]
-    assert "Ждём на турнире в пятницу!" in welcome.text
+    assert "Старый текст" not in welcome.text and "бесплатные игры клуба" in welcome.text
+    b = (await client.get("/api/me", headers=api(TOKEN_A, BOT_A, GUEST))).json()["branding"]
+    assert (b["hub_label"], b["texts"], b["customized"]) == ("", {"win": None, "lose": None}, False)
     assert "Раз в неделю" in rules.text
 
 
@@ -219,6 +203,21 @@ async def test_no_banner_for_guest(session, telegram, client, media):
 
     assert telegram.of(methods.SendPhoto) == []
     assert "Привет" in hello.text and hello.reply_markup.keyboard[0][0].request_contact
+
+
+@pytest.mark.parametrize("action", ["brand_hub", "brand_texts", "brand_text"])
+async def test_platform_old_text_and_hub_buttons_answer(session, pbot, action):
+    club = await clubs.create_club(session, "Arena")
+    await pbot.send(nav("brand", club.id))
+    menu = pbot.telegram.of(methods.EditMessageText)[-1]
+    labels = [b.text for row in menu.reply_markup.inline_keyboard for b in row]
+    assert not any("Тексты" in t or "Надпись" in t for t in labels)
+
+    await pbot.send(nav(action, club.id))
+    assert pbot.telegram.of(methods.AnswerCallbackQuery)[-1].show_alert
+    await pbot.send(say("Новый текст"))
+    await session.refresh(club)
+    assert club.branding is None
 
 
 async def test_platform_has_no_banner_button(session, pbot, media):

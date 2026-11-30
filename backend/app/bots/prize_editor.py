@@ -23,6 +23,7 @@ from aiogram.types import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.admin import (
+    BRAND_BUTTON,
     CANCEL_BUTTON,
     ENTER_BUTTON,
     GAMES_BUTTON,
@@ -34,11 +35,13 @@ from app.bots.admin import (
     IsStaff,
     edit_or_answer,
 )
+from app.bots.images import read_image
 from app.config import get_settings
 from app.models import Club, GameType, PrizeOption
 from app.platform_bot.setup import platform_bot
 from app.services import clubs
 from app.services import prizes as prize_service
+from app.services.branding import BrandingError
 from app.services.prizes import PrizeError, PrizeNotFound
 from app.services.staff import Person, Role, can_edit_prizes
 from app.services.wheel import GAME_ICONS, GAME_TITLES, GAMES
@@ -61,10 +64,12 @@ EDIT_WEIGHT = "pz:w:"
 EDIT_TTL = "pz:d:"
 OFF_ASK = "pz:o:"
 OFF_YES = "pz:y:"
+IMAGE = "pz:i:"
+IMAGE_DEL = "pz:x:"
 
 # «Игры и призы» открывается и кнопками прежних клавиатур («🎮 Игры», «🎁 Призы и шансы»).
 OPEN_BUTTONS = {GAMES_BUTTON, OLD_GAMES_BUTTON, PRIZES_BUTTON}
-MENU_BUTTONS = {ENTER_BUTTON, TODAY_BUTTON, GUESTS_BUTTON, STAFF_BUTTON, CANCEL_BUTTON, *OPEN_BUTTONS}
+MENU_BUTTONS = {ENTER_BUTTON, TODAY_BUTTON, GUESTS_BUTTON, STAFF_BUTTON, BRAND_BUTTON, CANCEL_BUTTON, *OPEN_BUTTONS}
 
 
 def parse_game(raw: str) -> GameType:
@@ -78,6 +83,7 @@ class PrizeEdit(StatesGroup):
     title = State()
     weight = State()
     ttl = State()
+    image = State()
     new_prize = State()  # одно сообщение: эмодзи, название и шанс
 
 
@@ -91,8 +97,9 @@ class CannotEdit(BaseFilter):
         return not can_edit_prizes(role)
 
 
-def is_input(text: str) -> bool:
-    return text not in MENU_BUTTONS and not text.startswith("/")
+def is_input(text: str | None) -> bool:
+    """Текст — ввод, а не кнопка меню и не команда. None — прислали не текст (фото, стикер)."""
+    return text is not None and text not in MENU_BUTTONS and not text.startswith("/")
 
 
 INPUT = (F.text.func(is_input), CanEdit())
@@ -143,19 +150,20 @@ async def card_view(db: AsyncSession, club: Club, prize: PrizeOption) -> tuple[s
         lines.append(f"Срок промокода: {prize.ttl_days} дн.")
     rows = [[button("✏️ Название", f"{EDIT_TITLE}{prize.id}"), button("🎯 Шанс", f"{EDIT_WEIGHT}{prize.id}")]]
     if not prize.is_empty:
-        rows.append([button("⏳ Срок промокода", f"{EDIT_TTL}{prize.id}")])
+        lines.append(f"Картинка: {'своя' if prize.image else 'стандартный значок'}")
+        rows.append([button("⏳ Срок промокода", f"{EDIT_TTL}{prize.id}"), button("🖼 Картинка", f"{IMAGE}{prize.id}")])
     rows.append([button("🚫 Выключить", f"{OFF_ASK}{prize.id}")])
     rows.append([button("⬅️ К списку", LIST)])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-async def notify_platform(club: Club, role: Role, user: User, change: str) -> None:
+async def notify_platform(club: Club, role: Role, user: User, change: str, what: str = "призы") -> None:
     """Сообщает владельцу платформы в пульт о правке клуба. Сбой не отменяет сохранённое."""
     bot = platform_bot()
     if bot is None or role == Role.PLATFORM_OWNER:
         return
     who = Person(user.id, user.first_name, user.username).title()
-    text = (f"🎁 Клуб {html.bold(html.quote(club.name))} изменил призы\n"
+    text = (f"{'🎨' if what == 'оформление' else '🎁'} Клуб {html.bold(html.quote(club.name))} изменил {what}\n"
             f"Кто: {html.quote(who)}\nЧто: {html.quote(change)}")
     for owner_id in get_settings().owner_ids:
         with suppress(Exception):  # владелец мог ещё не писать пульту
@@ -295,6 +303,72 @@ async def save_weight(message: Message, club: Club, db: AsyncSession, state: FSM
 @router.message(PrizeEdit.ttl, *INPUT)
 async def save_ttl(message: Message, club: Club, db: AsyncSession, state: FSMContext, role: Role) -> None:
     await apply_edit(message, club, db, state, role, prize_service.set_ttl)
+
+
+# --- Картинка приза -------------------------------------------------------------------------
+
+
+@router.callback_query(F.data.startswith(IMAGE))
+async def ask_image(callback: CallbackQuery, club: Club, db: AsyncSession, state: FSMContext) -> None:
+    try:
+        prize = await prize_service.get_active(db, club, parse_id(callback.data, IMAGE))
+    except PrizeError as e:
+        await not_found(callback, club, db, e)
+        return
+    if prize.is_empty:
+        await callback.answer("У пустого приза картинки нет", show_alert=True)
+        return
+    await state.set_state(PrizeEdit.image)
+    await state.set_data({"prize_id": prize.id})
+    rows = [[button("⬅️ К призу", f"{CARD}{prize.id}")]]
+    if prize.image:
+        rows.insert(0, [button("🗑 Убрать картинку", f"{IMAGE_DEL}{prize.id}")])
+    with suppress(TelegramAPIError):
+        await callback.answer()
+    await callback.message.answer(
+        f"🖼 {html.quote(prize_service.label(prize))}\n\nОтправьте картинку приза: квадратную, файлом "
+        "(PNG с прозрачностью) или фото, до 5 МБ.\n/cancel — отменить.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+@router.message(PrizeEdit.image, F.photo | F.document, CanEdit())
+async def save_image(message: Message, club: Club, db: AsyncSession, state: FSMContext, role: Role) -> None:
+    data = await state.get_data()
+    try:
+        prize, change, old = await prize_service.set_image(db, club, data["prize_id"], await read_image(message))
+    except PrizeNotFound as e:
+        await state.clear()
+        await message.answer(f"⛔ {e}")
+        return
+    except (PrizeError, BrandingError) as e:
+        await message.answer(f"⛔ {html.quote(str(e).rstrip('.'))}. Отправьте ещё раз или /cancel.")
+        return
+    await state.clear()
+    await db.commit()
+    prize_service.drop_image(club, old)
+    text, markup = await card_view(db, club, prize)
+    await message.answer(f"✅ Сохранено.\n\n{text}", reply_markup=markup)
+    await notify_platform(club, role, message.from_user, change)
+
+
+@router.message(PrizeEdit.image, *INPUT)
+async def image_expected(message: Message) -> None:
+    await message.answer("Жду картинку: фото или файл JPG, PNG, WebP. /cancel — отменить.")
+
+
+@router.callback_query(F.data.startswith(IMAGE_DEL))
+async def delete_image(callback: CallbackQuery, club: Club, db: AsyncSession, state: FSMContext, role: Role) -> None:
+    await state.clear()
+    try:
+        prize, change, old = await prize_service.remove_image(db, club, parse_id(callback.data, IMAGE_DEL))
+    except PrizeError as e:
+        await not_found(callback, club, db, e)
+        return
+    await db.commit()
+    prize_service.drop_image(club, old)
+    text, markup = await card_view(db, club, prize)
+    await edit_or_answer(callback, f"✅ Картинка убрана.\n\n{text}", markup)
+    await notify_platform(club, role, callback.from_user, change)
 
 
 # --- Выключение ------------------------------------------------------------------------------

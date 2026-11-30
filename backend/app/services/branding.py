@@ -1,4 +1,4 @@
-"""Оформление клуба: палитра, надпись в центре колеса, префикс промокодов, тексты, картинки.
+"""Оформление клуба: палитра, префикс промокодов, логотип. Меняют сотрудники клуба и владелец платформы.
 
 Хранится в clubs.branding (JSONB). Пустое поле — оформление по умолчанию, как было раньше.
 Картинки (логотип) лежат на сервере в MEDIA_DIR/<club_id>/ и раздаются по /media/...
@@ -13,17 +13,23 @@ from app.config import get_settings
 from app.models import Club
 
 DEFAULT_PALETTE = "classic"
-DEFAULT_HUB_LABEL = "GG"
 DEFAULT_CODE_PREFIX = "GG"
-HUB_LABEL_MAX = 4
-TEXT_MAX = 300
 IMAGE_MAX_BYTES = 5 * 1024 * 1024
 IMAGE_KINDS = ("logo",)
-TEXT_KINDS = {
-    "welcome": "Приветствие",
-    "win": "Выигрыш",
-    "lose": "Пустой сектор",
-}
+
+# Вопросы и подсказки — общие для бота клуба и пульта.
+PREFIX_ASK = (
+    "🏷 Отправьте префикс промокодов — 2–4 латинские буквы, например <code>CA</code>.\n\n"
+    "Уже выданные коды не меняются и продолжают гаситься: при ручном вводе "
+    "старого кода админ вводит его целиком, с прежним префиксом."
+)
+LOGO_ASK = (
+    "🖼 Логотип: отправьте картинку фото или файлом (JPG, PNG, до 5 МБ). "
+    "Квадратный, лучше на прозрачном или однотонном фоне — он показывается в шапке Mini App."
+)
+RESET_ASK = "Сбросить палитру и логотип к стандартным? Префикс промокодов и своё оформление останутся."
+RESET_ALL_ASK = ("Сбросить всё оформление к стандартному: палитру, логотип, свой фон, цвета, шрифт и картинки игр, "
+                 "в том числе черновик? Префикс промокодов и картинки призов останутся.")
 
 # accent — кнопки и выделения; wheel — сектора по кругу; empty — пустой сектор; rim — обод колеса.
 PALETTES: dict[str, dict] = {
@@ -56,11 +62,7 @@ def code_prefix(club: Club) -> str:
     return data(club).get("code_prefix") or DEFAULT_CODE_PREFIX
 
 
-def text(club: Club, kind: str) -> str | None:
-    return (data(club).get("texts") or {}).get(kind)
-
-
-def _save(club: Club, updated: dict) -> None:
+def save(club: Club, updated: dict) -> None:
     # Новый словарь, чтобы SQLAlchemy увидел изменение JSONB.
     club.branding = {k: v for k, v in updated.items() if v not in (None, "", {})} or None
 
@@ -68,31 +70,14 @@ def _save(club: Club, updated: dict) -> None:
 def set_palette(club: Club, key: str) -> None:
     if key not in PALETTES:
         raise BrandingError("Такой палитры нет")
-    _save(club, {**data(club), "palette": key})
-
-
-def set_hub_label(club: Club, label: str) -> None:
-    label = label.strip()
-    if not 1 <= len(label) <= HUB_LABEL_MAX:
-        raise BrandingError(f"Надпись в центре колеса — от 1 до {HUB_LABEL_MAX} символов")
-    _save(club, {**data(club), "hub_label": label})
+    save(club, {**data(club), "palette": key})
 
 
 def set_code_prefix(club: Club, prefix: str) -> None:
     prefix = prefix.strip().upper()
     if not PREFIX_RE.match(prefix):
         raise BrandingError("Префикс — от 2 до 4 латинских букв, например CA")
-    _save(club, {**data(club), "code_prefix": prefix})
-
-
-def set_text(club: Club, kind: str, value: str) -> None:
-    if kind not in TEXT_KINDS:
-        raise BrandingError("Неизвестный текст")
-    value = value.strip()
-    if not 1 <= len(value) <= TEXT_MAX:
-        raise BrandingError(f"Текст — от 1 до {TEXT_MAX} символов")
-    texts = {**(data(club).get("texts") or {}), kind: value}
-    _save(club, {**data(club), "texts": texts})
+    save(club, {**data(club), "code_prefix": prefix})
 
 
 def media_dir() -> Path:
@@ -133,18 +118,32 @@ def set_image(club: Club, kind: str, content: bytes) -> Path:
     (folder / name).write_bytes(content)
     if old is not None and old.name != name:
         old.unlink(missing_ok=True)
-    _save(club, {**data(club), kind: name})
+    save(club, {**data(club), kind: name})
     return folder / name
 
 
-def reset(club: Club) -> None:
-    """Сбрасывает оформление, кроме префикса кодов: иначе ручной ввод старых кодов без префикса сломается."""
+def reset(club: Club, everything: bool = False) -> None:
+    """Сбрасывает палитру и логотип; everything — ещё и своё оформление с черновиком
+    (файлы картинок убирает custom_branding.cleanup_files после commit).
+
+    Префикс кодов остаётся: иначе ручной ввод старых кодов без префикса сломается.
+    """
     for kind in IMAGE_KINDS:
         path = image_path(club, kind)
         if path is not None:
             path.unlink(missing_ok=True)
-    prefix = data(club).get("code_prefix")
-    _save(club, {"code_prefix": prefix})
+    keep = ("code_prefix",) if everything else ("code_prefix", "custom", "draft")
+    save(club, {k: v for k, v in data(club).items() if k in keep})
+
+
+def summary(club: Club) -> list[str]:
+    """Строки для экрана «Оформление» в боте клуба и пульте (HTML)."""
+    prefix = code_prefix(club)
+    return [
+        f"Палитра: {PALETTES[resolved(club)['palette']]['title']}",
+        f"Префикс промокодов: {prefix} (новые коды: <code>{prefix}-XXXXXX</code>)",
+        f"Логотип: {'есть' if image_path(club, 'logo') else 'нет'}",
+    ]
 
 
 def resolved(club: Club) -> dict:
@@ -152,16 +151,16 @@ def resolved(club: Club) -> dict:
     b = data(club)
     palette_key = b.get("palette") if b.get("palette") in PALETTES else DEFAULT_PALETTE
     palette = PALETTES[palette_key]
-    texts = b.get("texts") or {}
     return {
         "palette": palette_key,
         "accent": palette["accent"],
         "wheel": palette["wheel"],
         "empty": palette["empty"],
         "rim": palette["rim"],
-        "hub_label": b.get("hub_label") or DEFAULT_HUB_LABEL,
         "code_prefix": b.get("code_prefix") or DEFAULT_CODE_PREFIX,
         "logo_url": image_url(club, "logo"),
-        "texts": {"win": texts.get("win"), "lose": texts.get("lose")},
-        "customized": bool(b),
+        "customized": any(b.get(k) for k in ("palette", "code_prefix", "logo", "custom")),
+        # Надписи колеса и своих текстов больше нет; поля нужны Mini App, открытому до обновления.
+        "hub_label": "",
+        "texts": {"win": None, "lose": None},
     }

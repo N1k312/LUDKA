@@ -8,6 +8,7 @@ import re
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from html import unescape
+from pathlib import Path
 
 import pytest
 from aiogram import methods
@@ -157,3 +158,13 @@ async def lenient_client(session: AsyncSession) -> AsyncIterator[AsyncClient]:
     async with AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def media(tmp_path: Path, monkeypatch) -> Path:
+    """Картинки клубов — во временную папку, и раздача /media оттуда же."""
+    monkeypatch.setattr(get_settings(), "media_dir", str(tmp_path))
+    static = next(r for r in app.routes if getattr(r, "name", "") == "media").app
+    monkeypatch.setattr(static, "directory", str(tmp_path))
+    monkeypatch.setattr(static, "all_directories", [str(tmp_path)])
+    return tmp_path

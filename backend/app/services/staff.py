@@ -86,6 +86,16 @@ def can_edit_prizes(role: Role | None) -> bool:
     return role in (Role.PLATFORM_OWNER, Role.SUPERADMIN)
 
 
+def can_edit_branding(role: Role | None) -> bool:
+    """Оформление своего клуба меняют все сотрудники, включая админов (решение владельца 2026-12-01)."""
+    return role in (Role.PLATFORM_OWNER, Role.SUPERADMIN, Role.ADMIN)
+
+
+def can_customize_branding(role: Role | None) -> bool:
+    """Своё оформление (фон, цвета, шрифт, картинки игр) — только суперадмин и владелец."""
+    return role in (Role.PLATFORM_OWNER, Role.SUPERADMIN)
+
+
 def can_assign_superadmin(role: Role | None) -> bool:
     return role == Role.PLATFORM_OWNER
 

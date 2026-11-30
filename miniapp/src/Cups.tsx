@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import type { Sector, SpinResult } from "./api";
-import { CupArt, PrizeIcon } from "./Icon";
+import { CupArt, Picture, PrizePicture } from "./Icon";
 import { rarityOf } from "./rarity";
 import { haptic, reducedMotion } from "./telegram";
 
@@ -13,12 +13,14 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface Props {
   disabled: boolean;
+  /** Своя картинка стаканчика. */
+  cupImage?: string | null;
   /** Отправить выбор на сервер; null — отказ (лимит, ошибка). */
   onPick: (index: number) => Promise<SpinResult | null>;
   onRevealed: (result: SpinResult) => void;
 }
 
-export function Cups({ disabled, onPick, onRevealed }: Props) {
+export function Cups({ disabled, cupImage, onPick, onRevealed }: Props) {
   const [chosen, setChosen] = useState<number | null>(null);
   const [layout, setLayout] = useState<Sector[] | null>(null);
   const [up, setUp] = useState<Set<number>>(new Set());
@@ -59,12 +61,12 @@ export function Cups({ disabled, onPick, onRevealed }: Props) {
             >
               {item && (
                 <span className={`cup-prize rarity-${rarityOf(item)}`}>
-                  <PrizeIcon empty={item.is_empty} size={22} />
+                  <PrizePicture prize={item} size={22} scale={1.4} />
                   {item.is_empty ? "Пусто" : item.title}
                 </span>
               )}
               <span className="cup-body">
-                <CupArt id={`cup-shade-${i}`} />
+                <Picture src={cupImage} fallback={<CupArt id={`cup-shade-${i}`} />} />
               </span>
             </button>
           );

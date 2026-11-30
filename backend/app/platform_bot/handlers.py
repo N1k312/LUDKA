@@ -33,6 +33,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.admin import greet_new_staff
+from app.bots.images import read_image
 from app.bots.notify import notify_club_owner
 from app.bots.registry import registry
 from app.bots.setup import BotSetupError, connect_bot
@@ -77,9 +78,7 @@ class PF(StatesGroup):
     rules_text = State()
     pay_amount = State()
     super_pick = State()
-    brand_hub = State()
     brand_prefix = State()
-    brand_text = State()
     brand_image = State()
     reset_guest_pick = State()
     wipe_confirm = State()
@@ -870,33 +869,19 @@ async def set_cooldown(callback: CallbackQuery, callback_data: Nav, db: AsyncSes
 # --- Оформление клуба ---------------------------------------------------------------------
 
 PALETTE_KEYS = list(branding.PALETTES)
-TEXT_KEYS = list(branding.TEXT_KINDS)
-IMAGE_TITLES = {"logo": "Логотип"}
 
 
 def brand_view(club: Club) -> tuple[str, InlineKeyboardMarkup]:
-    b = branding.resolved(club)
-    texts = branding.data(club).get("texts") or {}
-    lines = [
-        f"🎨 <b>Оформление</b> · {html.quote(club.name)}",
-        "",
-        f"Палитра: {branding.PALETTES[b['palette']]['title']}",
-        f"Надпись в центре колеса: {html.quote(b['hub_label'])}",
-        f"Префикс промокодов: {b['code_prefix']} (новые коды: <code>{b['code_prefix']}-XXXXXX</code>)",
-        f"Логотип: {'есть' if branding.image_path(club, 'logo') else 'нет'}",
-        "Тексты: " + ", ".join(f"{title.lower()} — {'свой' if texts.get(k) else 'стандартный'}"
-                               for k, title in branding.TEXT_KINDS.items()),
-        "",
-        "Гости увидят изменения при следующем открытии Mini App.",
-    ]
+    lines = [f"🎨 <b>Оформление</b> · {html.quote(club.name)}", "", *branding.summary(club), "",
+             "То же могут менять сотрудники клуба в своём боте. Свой фон, цвета и картинки игр — "
+             "в боте клуба: /admin → «🎨 Оформление» → «✨ Своё оформление». "
+             "Гости увидят изменения при следующем открытии Mini App."]
     c = club.id
-    keyboard = kb(
-        [btn("🎨 Палитра", "brand_palettes", c), btn("🔤 Надпись колеса", "brand_hub", c)],
-        [btn("🏷 Префикс кодов", "brand_prefix", c), btn("✍️ Тексты", "brand_texts", c)],
-        [btn("🖼 Логотип", "brand_image", c, 0)],
-        [btn("↩️ Сбросить", "brand_reset", c), btn("⬅️ К клубу", "club", c)],
+    return "\n".join(lines), kb(
+        [btn("🎨 Палитра", "brand_palettes", c), btn("🖼 Логотип", "brand_image", c)],
+        [btn("🏷 Префикс кодов", "brand_prefix", c), btn("↩️ Сбросить", "brand_reset", c)],
+        [btn("⬅️ К клубу", "club", c)],
     )
-    return "\n".join(lines), keyboard
 
 
 async def show_brand(target: Message | CallbackQuery, club: Club, note: str = "") -> None:
@@ -931,52 +916,17 @@ async def brand_palette(callback: CallbackQuery, callback_data: Nav, db: AsyncSe
     await show_brand(callback, club, "✅ Палитра сохранена.")
 
 
-@router.callback_query(Nav.filter(F.action == "brand_hub"))
-async def brand_hub(callback: CallbackQuery, callback_data: Nav, state: FSMContext) -> None:
-    await state.set_state(PF.brand_hub)
-    await state.update_data(club_id=callback_data.club_id)
-    await show(callback, f"🔤 Отправьте надпись для центра колеса — до {branding.HUB_LABEL_MAX} символов, "
-                         "например <code>CA</code> или <code>⚡</code>.",
-               kb([btn("⬅️ Оформление", "brand", callback_data.club_id)]))
+# Кнопки старых сообщений: надписи колеса и своих текстов больше нет.
+@router.callback_query(Nav.filter(F.action.in_({"brand_hub", "brand_texts", "brand_text"})))
+async def old_brand_buttons(callback: CallbackQuery) -> None:
+    await callback.answer("Этой настройки больше нет. Откройте «🎨 Оформление» заново.", show_alert=True)
 
 
 @router.callback_query(Nav.filter(F.action == "brand_prefix"))
 async def brand_prefix(callback: CallbackQuery, callback_data: Nav, state: FSMContext) -> None:
     await state.set_state(PF.brand_prefix)
     await state.update_data(club_id=callback_data.club_id)
-    await show(callback, "🏷 Отправьте префикс промокодов — 2–4 латинские буквы, например <code>CA</code>.\n\n"
-                         "Уже выданные коды не меняются и продолжают гаситься: при ручном вводе "
-                         "старого кода админ вводит его целиком, с прежним префиксом.",
-               kb([btn("⬅️ Оформление", "brand", callback_data.club_id)]))
-
-
-@router.callback_query(Nav.filter(F.action == "brand_texts"))
-async def brand_texts(callback: CallbackQuery, callback_data: Nav, db: AsyncSession) -> None:
-    club = await get_club(db, callback_data.club_id)
-    texts = branding.data(club).get("texts") or {}
-    lines = ["✍️ <b>Тексты</b>", ""] + [
-        f"<b>{title}:</b> {html.quote(texts[k]) if texts.get(k) else 'стандартный'}"
-        for k, title in branding.TEXT_KINDS.items()]
-    rows = [[btn(f"✍️ {title}", "brand_text", club.id, i)] for i, title in enumerate(branding.TEXT_KINDS.values())]
-    rows.append([btn("⬅️ Оформление", "brand", club.id)])
-    await show(callback, "\n".join(lines), kb(*rows))
-
-
-@router.callback_query(Nav.filter(F.action == "brand_text"))
-async def brand_text(callback: CallbackQuery, callback_data: Nav, state: FSMContext) -> None:
-    if not 0 <= callback_data.arg < len(TEXT_KEYS):
-        await callback.answer("Недопустимое значение", show_alert=True)
-        return
-    kind = TEXT_KEYS[callback_data.arg]
-    await state.set_state(PF.brand_text)
-    await state.update_data(club_id=callback_data.club_id, kind=kind)
-    hints = {
-        "welcome": "Его гость видит в боте после регистрации.",
-        "win": "Его гость видит в Mini App, когда выигрывает приз.",
-        "lose": "Его гость видит в Mini App, когда выпадает пустой сектор.",
-    }
-    await show(callback, f"✍️ {branding.TEXT_KINDS[kind]}: отправьте текст до {branding.TEXT_MAX} символов. "
-                         f"{hints[kind]}",
+    await show(callback, branding.PREFIX_ASK,
                kb([btn("⬅️ Оформление", "brand", callback_data.club_id)]))
 
 
@@ -985,19 +935,16 @@ async def brand_image(callback: CallbackQuery, callback_data: Nav, state: FSMCon
     if callback_data.arg:  # «Баннер» в старых сообщениях пульта
         await callback.answer("Баннеров больше нет, остался логотип", show_alert=True)
         return
-    kind = "logo"
     await state.set_state(PF.brand_image)
-    await state.update_data(club_id=callback_data.club_id, kind=kind)
-    hint = "Квадратный, лучше на прозрачном или однотонном фоне — он показывается в шапке Mini App."
-    await show(callback, f"🖼 {IMAGE_TITLES[kind]}: отправьте картинку фото или файлом (JPG, PNG, до 5 МБ). {hint}",
+    await state.update_data(club_id=callback_data.club_id)
+    await show(callback, branding.LOGO_ASK,
                kb([btn("⬅️ Оформление", "brand", callback_data.club_id)]))
 
 
 @router.callback_query(Nav.filter(F.action == "brand_reset"))
 async def brand_reset(callback: CallbackQuery, callback_data: Nav) -> None:
     c = callback_data.club_id
-    await show(callback, "Сбросить оформление (палитру, надпись, тексты и логотип) к стандартному? "
-                         "Префикс промокодов останется.",
+    await show(callback, branding.RESET_ASK,
                kb([btn("Да, сбросить", "brand_reset_yes", c), btn("Нет", "brand", c)]))
 
 
@@ -1022,45 +969,22 @@ async def _apply(message: Message, db: AsyncSession, state: FSMContext, change) 
     await show_brand(message, club, "✅ Сохранено.")
 
 
-@router.message(PF.brand_hub, F.text)
-async def brand_hub_text(message: Message, db: AsyncSession, state: FSMContext) -> None:
-    await _apply(message, db, state, lambda club: branding.set_hub_label(club, message.text))
-
-
 @router.message(PF.brand_prefix, F.text)
 async def brand_prefix_text(message: Message, db: AsyncSession, state: FSMContext) -> None:
     await _apply(message, db, state, lambda club: branding.set_code_prefix(club, message.text))
 
 
-@router.message(PF.brand_text, F.text)
-async def brand_text_value(message: Message, db: AsyncSession, state: FSMContext) -> None:
-    kind = (await state.get_data())["kind"]
-    await _apply(message, db, state, lambda club: branding.set_text(club, kind, message.text))
-
-
 @router.message(PF.brand_image, F.photo | F.document)
 async def brand_image_file(message: Message, db: AsyncSession, state: FSMContext) -> None:
-    data = await state.get_data()
-    if message.photo:
-        file_id = message.photo[-1].file_id  # самый крупный размер
-    elif (message.document.mime_type or "").startswith("image/"):
-        if (message.document.file_size or 0) > branding.IMAGE_MAX_BYTES:
-            await message.answer("⛔ Картинка больше 5 МБ. Отправьте поменьше или /cancel.")
-            return
-        file_id = message.document.file_id
-    else:
-        await message.answer("⛔ Нужна картинка (JPG, PNG). Отправьте ещё раз или /cancel.")
-        return
-    content = await message.bot.download(file_id)
-    club = await get_club(db, data["club_id"])
+    club = await get_club(db, (await state.get_data())["club_id"])
     try:
-        branding.set_image(club, data["kind"], content.read())
+        branding.set_image(club, "logo", await read_image(message))
     except branding.BrandingError as e:
         await message.answer(f"⛔ {html.quote(str(e))}. Отправьте ещё раз или /cancel.")
         return
     await db.flush()
     await state.clear()
-    await show_brand(message, club, f"✅ {IMAGE_TITLES[data['kind']]} сохранён.")
+    await show_brand(message, club, "✅ Логотип сохранён.")
 
 
 # --- Сброс данных клуба -------------------------------------------------------------------

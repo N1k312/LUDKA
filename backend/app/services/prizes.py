@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import MAX_BIGINT, Club, PrizeOption
-from app.services import clubs
+from app.services import branding, clubs, images
 
 # Редкость приза для гостя — по его доле среди призов клуба. Самих шансов гость не видит.
 LEGENDARY_SHARE = 0.05  # до 5% — красный, «очень редкий»
@@ -35,6 +35,7 @@ MAX_WEIGHT = 100_000
 MAX_TTL_DAYS = 365
 MAX_TITLE_LENGTH = 128
 DEFAULT_TTL_DAYS = 14
+IMAGE_SIDE = 384
 
 
 class PrizeError(Exception):
@@ -109,6 +110,10 @@ def chance(prize: PrizeOption, prizes: list[PrizeOption]) -> str:
     if percent < 1:
         return "<1%"
     return f"{percent:.1f}".removesuffix(".0") + "%"
+
+
+def image_url(club_id: int, name: str | None) -> str | None:
+    return f"/media/{club_id}/{name}" if name else None
 
 
 def total_hint(prizes: list[PrizeOption]) -> str:
@@ -199,6 +204,37 @@ async def set_ttl(db: AsyncSession, club: Club, prize_id: int, text: str) -> tup
     before, prize.ttl_days = prize.ttl_days, days
     await db.flush()
     return prize, f"«{label(prize)}»: срок промокода {before} → {days} дн."
+
+
+async def set_image(db: AsyncSession, club: Club, prize_id: int, content: bytes) -> tuple[PrizeOption, str, str | None]:
+    """Картинка приза. Третье значение — имя прежнего файла: удалить через drop_image после commit."""
+    await get_active(db, club, prize_id)  # чужой или выключенный приз — отказ до обработки картинки
+    folder = branding.media_dir() / str(club.id)
+    try:
+        name = await images.save(content, folder, f"prize-{prize_id}", IMAGE_SIDE)
+    except images.ImageError as e:
+        raise PrizeError(f"{e}.") from e
+    await _lock_club(db, club)
+    prize = await get_active(db, club, prize_id)
+    if prize.is_empty:
+        drop_image(club, name)
+        raise PrizeError("У пустого приза картинки нет.")
+    before, prize.image = prize.image, name
+    await db.flush()
+    return prize, f"«{label(prize)}»: новая картинка", before if before != name else None
+
+
+async def remove_image(db: AsyncSession, club: Club, prize_id: int) -> tuple[PrizeOption, str, str | None]:
+    await _lock_club(db, club)
+    prize = await get_active(db, club, prize_id)
+    before, prize.image = prize.image, None
+    await db.flush()
+    return prize, f"«{label(prize)}»: картинка убрана", before
+
+
+def drop_image(club: Club, name: str | None) -> None:
+    if name:
+        (branding.media_dir() / str(club.id) / name).unlink(missing_ok=True)
 
 
 async def disable(db: AsyncSession, club: Club, prize_id: int) -> tuple[PrizeOption, str]:

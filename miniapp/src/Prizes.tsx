@@ -4,7 +4,7 @@ import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 import type { Prize, PrizeStatus } from "./api";
 import { expiresIn, formatDate, formatDateTime } from "./format";
-import { PrizeIcon } from "./Icon";
+import { Picture, PrizeIcon } from "./Icon";
 import { haptic } from "./telegram";
 
 const STATUS: Record<PrizeStatus, string> = {
@@ -40,7 +40,7 @@ export function PrizeList({ prizes, timeZone }: { prizes: Prize[]; timeZone: str
                 }}
                 disabled={p.status !== "active"}
               >
-                <span className="prize-emoji"><PrizeIcon empty={false} size={24} /></span>
+                <span className="prize-emoji"><Picture src={p.image_url} size={40} fallback={<PrizeIcon empty={false} size={24} />} /></span>
                 <span className="prize-main">
                   <span className="prize-title">{p.title}</span>
                   <span className="prize-code">{p.code}</span>

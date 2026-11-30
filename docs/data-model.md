@@ -11,7 +11,7 @@
 | `club_staff` | id | club_id, telegram_id, role `owner` (= суперадмин клуба) / `admin`, first_name, username. UNIQUE (club_id, telegram_id); частичный UNIQUE «один owner на клуб» |
 | `guests` | id | club_id, telegram_id, username, first_name, phone (`+цифры`), consent_at. UNIQUE (club_id, telegram_id), (club_id, phone), (club_id, id) |
 | `games_config` | (club_id, game_type) | game_type `wheel` / `cups` / `case`; enabled. У нового клуба включено только колесо |
-| `prize_options` | id | club_id, title (список один на все игры), emoji, weight ≥ 0, is_empty, ttl_days, position, **active** (удаление = выключение) |
+| `prize_options` | id | club_id, title (список один на все игры), emoji, weight ≥ 0, is_empty, ttl_days, position, `image` (файл картинки приза), **active** (удаление = выключение) |
 | `plays` | id | club_id, guest_id, prize_option_id, played_at |
 | `prize_codes` | **code** (UNIQUE на платформе) | club_id, guest_id, prize_option_id, play_id, title (копия на момент выдачи), expires_at, redeemed_at, redeemed_by (telegram_id) |
 | `redemption_log` | id | club_id, code (без FK — пишутся и несуществующие), admin_id, action `check`/`redeem`, result |
@@ -27,12 +27,13 @@
 ## `clubs.branding` (JSONB)
 
 ```json
-{"palette": "neon", "hub_label": "CA", "code_prefix": "CA",
- "logo": "logo-<sha>.png",
- "texts": {"welcome": "...", "win": "...", "lose": "..."}}
+{"palette": "neon", "code_prefix": "CA", "logo": "logo-<sha>.png",
+ "custom": {"accent": "#ffe600", "rim": "#000000", "font": "russo", "bg_color": "#1a0b2e", "bg_color2": "#0b1a2e",
+            "bg_image": "bg_image-<sha>.webp", "cup": "cup-<sha>.webp"},
+ "draft": {"custom": {}}}
 ```
 
-Пусто/`null` — оформление по умолчанию. Палитры — `services/branding.py::PALETTES`: в Mini App из палитры берутся акцент (кнопки, подсветка, стаканчики), обод колеса и цвета конфетти; секторы колеса окрашены по редкости призов, фон всегда тёмный. Картинки лежат в `MEDIA_DIR/<club_id>/`, раздаются как `/media/<club_id>/<file>`. Менять JSONB только через функции `services/branding.py` (они присваивают новый словарь, иначе SQLAlchemy не увидит изменение).
+Пусто/`null` — оформление по умолчанию. `custom` — своё оформление, его видят гости; `draft` — черновик, виден только редактору в предпросмотре (`services/custom_branding.py`: проверка цветов, публикация, `cleanup_files` — удаление лишних файлов **после commit**). Картинки перекодируются в WebP (`services/images.py`). Старые ключи `hub_label`, `texts`, `banner` не используются (в `/api/me` поля `hub_label` и `texts` пустые — для Mini App, открытого до обновления). Палитры — `services/branding.py::PALETTES`: в Mini App из палитры берутся акцент (кнопки, подсветка, стаканчики), обод колеса и цвета конфетти; секторы колеса окрашены по редкости призов, фон всегда тёмный. Картинки лежат в `MEDIA_DIR/<club_id>/`, раздаются как `/media/<club_id>/<file>`. Менять JSONB только через функции `services/branding.py` (они присваивают новый словарь, иначе SQLAlchemy не увидит изменение).
 
 ## Игры и редкость
 

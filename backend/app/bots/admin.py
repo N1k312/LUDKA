@@ -45,6 +45,7 @@ from app.services.staff import (
     add_admin,
     assign_superadmin,
     can_assign_superadmin,
+    can_edit_branding,
     can_edit_prizes,
     can_manage_admins,
     display_name,
@@ -59,6 +60,7 @@ STAFF_BUTTON = "👥 Сотрудники"
 TODAY_BUTTON = "📋 Сегодня"
 GUESTS_BUTTON = "🙋 Гости"
 GAMES_BUTTON = "🎮 Игры и призы"
+BRAND_BUTTON = "🎨 Оформление"
 CANCEL_BUTTON = "⬅️ Отмена"
 # Кнопки прежних клавиатур: у сотрудников они остаются на экране, пока не открыт /admin заново.
 ENTER_BUTTON = "⌨️ Ввести код"
@@ -120,6 +122,8 @@ def admin_keyboard(bot_id: int, role: Role) -> ReplyKeyboardMarkup:
         manage.append(KeyboardButton(text=STAFF_BUTTON))  # «➕ Добавить админа» — внутри
     if manage:
         rows.append(manage)
+    if can_edit_branding(role):
+        rows.append([KeyboardButton(text=BRAND_BUTTON)])
     if can_assign_superadmin(role):
         rows.append([_pick_user(SUPERADMIN_BUTTON, PICK_SUPERADMIN)])
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True, is_persistent=True)
@@ -206,6 +210,8 @@ async def admin_menu(message: Message, club: Club, role: Role) -> None:
         lines.append("«🎮 Игры и призы» — включить игры, лимиты, призы и шансы.")
     if can_manage_admins(role):
         lines.append("«👥 Сотрудники» — список, добавить и убрать админа.")
+    if can_edit_branding(role):
+        lines.append("«🎨 Оформление» — палитра, логотип и префикс промокодов.")
     if can_assign_superadmin(role):
         lines.append("«👑 Назначить суперадмина» — один на клуб, прежний станет админом.")
     await message.answer("\n".join(lines), reply_markup=admin_keyboard(message.bot.id, role))

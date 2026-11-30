@@ -6,6 +6,7 @@ import {
   isMock,
   shareContact,
   type Branding,
+  type ImageKey,
   type Game,
   type GameType,
   type Me,
@@ -18,10 +19,11 @@ import { Confetti } from "./Confetti";
 import { Cups } from "./Cups";
 import { formatCountdown, formatDate, formatWaitShort } from "./format";
 import { PrizeList, QrModal } from "./Prizes";
-import { GameArt, Icon, type IconName } from "./Icon";
+import { GameArt, Icon, Picture, type IconName } from "./Icon";
 import { GAME_META, RARITY_LABEL, rarityOf } from "./rarity";
 import { setSoundEnabled, soundEnabled, unlock as unlockSound } from "./sound";
-import { goFullscreen, haptic, inTelegram, paintTelegram, tg } from "./telegram";
+import { goFullscreen, haptic, inTelegram, tg } from "./telegram";
+import { applyBranding } from "./theme";
 import { Wheel, type WheelHandle } from "./Wheel";
 
 type Tab = "games" | "prizes" | "rules";
@@ -29,15 +31,6 @@ type Tab = "games" | "prizes" | "rules";
 const params = new URLSearchParams(window.location.search);
 const initialTab: Tab = params.get("tab") === "prizes" ? "prizes" : params.get("tab") === "rules" ? "rules" : "games";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const BG = "#090a10";
-
-/** Акцент — цвет клуба (палитра по умолчанию тоже фиолетовая). */
-function applyBranding(b: Branding | undefined) {
-  const root = document.documentElement.style;
-  if (b) root.setProperty("--accent", b.accent);
-  else root.removeProperty("--accent");
-}
-
 export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -57,7 +50,6 @@ export function App() {
   useEffect(() => {
     tg?.ready();
     tg?.expand();
-    paintTelegram(BG);
     goFullscreen();
     load();
   }, [load]);
@@ -93,6 +85,8 @@ export function App() {
   if (!me) return <Skeleton />;
 
   const b = me.branding;
+  // В предпросмотре смотрим игры без регистрации: играть в нём всё равно нельзя.
+  const registered = me.guest.registered || Boolean(me.preview);
   const current = game ? me.games.find((g) => g.type === game) : undefined;
   const switchTab = (t: Tab) => {
     setTab(t);
@@ -108,6 +102,7 @@ export function App() {
           <div className="header-sub">Игры клуба</div>
         </div>
         {isMock && <span className="badge">мок</span>}
+        {me.preview && <span className="badge badge-preview">предпросмотр</span>}
         <button
           className="icon-button"
           aria-label={sound ? "Выключить звук" : "Включить звук"}
@@ -121,11 +116,11 @@ export function App() {
       </header>
 
       <main className="content">
-        {tab === "games" && !me.guest.registered && (
+        {tab === "games" && !registered && (
           <Registration me={me} onChanged={load} onShowRules={() => switchTab("rules")} />
         )}
-        {tab === "games" && me.guest.registered && !current && <Lobby me={me} onOpen={setGame} />}
-        {tab === "games" && me.guest.registered && current && (
+        {tab === "games" && registered && !current && <Lobby me={me} onOpen={setGame} />}
+        {tab === "games" && registered && current && (
           <GameScreen
             key={current.type}
             me={me}
@@ -152,6 +147,8 @@ export function App() {
 }
 
 // --- Лобби ------------------------------------------------------------------------------
+
+const CARD_IMAGE: Record<GameType, ImageKey> = { wheel: "card_wheel", cups: "card_cups", case: "card_case" };
 
 function Lobby({ me, onOpen }: { me: Me; onOpen: (game: GameType) => void }) {
   const games = me.games.filter((g) => g.enabled);
@@ -189,7 +186,8 @@ function Lobby({ me, onOpen }: { me: Me; onOpen: (game: GameType) => void }) {
                 onOpen(g.type);
               }}
             >
-              <span className="game-art" aria-hidden="true"><GameArt type={g.type} size={38} /></span>
+              <span className="game-art" aria-hidden="true"><Picture src={me.branding.custom?.images[CARD_IMAGE[g.type]]} size={56}
+                  fallback={<GameArt type={g.type} size={38} />} /></span>
               <span className="game-main">
                 <span className="game-title">{g.title}</span>
                 <span className="game-sub">{meta.sub}</span>
@@ -238,6 +236,9 @@ function GameScreen({
   const [round, setRound] = useState(0);
   const now = useNow(nextAt ? 1000 : null);
   const b = me.branding;
+  const custom = b.custom;
+  const accent = custom?.accent ?? b.accent;
+  const accentText = custom?.accent_text ?? "#ffffff";
 
   useEffect(() => {
     api.prizesOf(game.type).then(setPrizes, () => setPrizes([]));
@@ -245,7 +246,7 @@ function GameScreen({
 
   const waitMs = nextAt ? new Date(nextAt).getTime() - now : 0;
   const ready = me.available && game.enabled && (prizes?.length ?? 0) > 0;
-  const canPlay = ready && !busy && !result && waitMs <= 0;
+  const canPlay = ready && !busy && !result && waitMs <= 0 && !me.preview;
 
   /** Ход на сервере. null — отказ: лимит или ошибка (сообщение уже показано). */
   const request = async (choice?: number): Promise<SpinResult | null> => {
@@ -296,14 +297,14 @@ function GameScreen({
       mb.showProgress();
     } else if (game.type !== "cups" && canPlay) {
       mb.hideProgress();
-      mb.setParams({ text: meta.action, is_visible: true, is_active: true, color: b.accent, text_color: "#ffffff" });
+      mb.setParams({ text: meta.action, is_visible: true, is_active: true, color: accent, text_color: accentText });
     } else {
       mb.hideProgress();
       mb.hide();
     }
     mb.onClick(onClick);
     return () => mb.offClick(onClick);
-  }, [canPlay, busy, game.type, meta.action, b.accent]);
+  }, [canPlay, busy, game.type, meta.action, accent, accentText]);
   useEffect(() => () => tg?.MainButton?.hide(), []);
 
   const close = () => {
@@ -325,21 +326,29 @@ function GameScreen({
       ) : (
         <>
           {game.type === "wheel" && (
-            <Wheel ref={wheelRef} sectors={prizes} colors={b} hubLabel={b.hub_label} idle={!busy && !result} />
+            <Wheel
+              ref={wheelRef}
+              sectors={prizes}
+              colors={custom?.rim ? { ...b, rim: custom.rim } : b}
+              hubImage={custom?.images.hub}
+              idle={!busy && !result}
+            />
           )}
           {game.type === "cups" && (
             <Cups
               key={round}
               disabled={!canPlay}
+              cupImage={custom?.images.cup}
               onPick={(i) => request(i)}
               onRevealed={finish}
             />
           )}
-          {game.type === "case" && <CaseGame key={round} ref={caseRef} prizes={prizes} />}
+          {game.type === "case" && <CaseGame key={round} ref={caseRef} prizes={prizes} caseImage={custom?.images.case} />}
         </>
       )}
 
-      {waitMs > 0 && !busy ? (
+      {me.preview && <p className="muted game-hint">Это предпросмотр оформления: играть здесь нельзя.</p>}
+      {waitMs > 0 && !busy && !me.preview ? (
         <div className="cooldown">
           <div className="cooldown-label">Следующая игра через</div>
           <div className="cooldown-timer">{formatCountdown(waitMs)}</div>
@@ -393,14 +402,17 @@ function ResultModal({
       {code && <Confetti colors={level === "legendary" ? ["#ff3d5a", "#ffd166", "#ffffff"] : branding.wheel} />}
       <div className={`modal rarity-${level}`} onClick={(e) => e.stopPropagation()}>
         <div className="modal-icon">
-          <Icon name={prize.is_empty ? "retry" : level === "legendary" || level === "rare" ? "trophy" : "gift"} size={44} />
+          <Picture
+            src={prize.image_url}
+            size={72}
+            fallback={<Icon name={prize.is_empty ? "retry" : level === "legendary" || level === "rare" ? "trophy" : "gift"} size={44} />}
+          />
         </div>
         {code ? (
           <>
             <span className="rarity-tag">{RARITY_LABEL[level]}</span>
             <h2>Вы выиграли!</h2>
             <p className="modal-prize">{prize.title}</p>
-            {branding.texts.win && <p className="modal-note muted">{branding.texts.win}</p>}
             <div className="code">{code.code}</div>
             <p className="muted">
               Действует до {formatDate(code.expires_at, timeZone)}. Промокод также отправлен в чат с ботом.
@@ -411,7 +423,7 @@ function ResultModal({
         ) : (
           <>
             <h2>{prize.title}</h2>
-            <p className="muted">{branding.texts.lose ?? "В этот раз без приза. Возвращайтесь позже!"}</p>
+            <p className="muted">В этот раз без приза. Возвращайтесь позже!</p>
             <button className="button" onClick={onClose}>Понятно</button>
           </>
         )}
@@ -560,7 +572,12 @@ function RulesTab() {
 // --- Мелочи ----------------------------------------------------------------------------
 
 function Screen({ children }: { children: React.ReactNode }) {
-  return <div className="screen">{children}</div>;
+  return (
+    <>
+      <div className="bg-layer" aria-hidden="true" />
+      <div className="screen">{children}</div>
+    </>
+  );
 }
 
 function Skeleton() {

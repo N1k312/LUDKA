@@ -1,6 +1,6 @@
 # Тесты
 
-460 тестов, все зелёные (на 2026-12-01). Тесты используют отдельную базу `<имя>_test` в том же PostgreSQL (пересоздаётся при каждом запуске, данные разработки не трогает) и **фейковый Telegram** — в сеть ничего не уходит.
+567 тестов, все зелёные (на 2026-12-01). Тесты используют отдельную базу `<имя>_test` в том же PostgreSQL (пересоздаётся при каждом запуске, данные разработки не трогает) и **фейковый Telegram** — в сеть ничего не уходит.
 
 ## Команды (из `backend/`)
 
@@ -24,6 +24,8 @@ Mini App (из `miniapp/`): `npm run build` — проверка типов и �
 | `tests/audit/test_bugs.py` | граничные случаи и сбои Telegram («сторожа» исправленных багов B1–B7) |
 | `tests/audit/test_functional.py` | сквозные сценарии по требованиям (путь гостя, подключение клуба, подписка, два клуба…) |
 | `tests/audit/test_security.py` | атаки: матрица авторизации API, вебхуки, повышение прав, инъекции, секреты, конфигурация, файлы контейнеров |
+| `tests/audit/test_branding_editor.py` | «🎨 Оформление» в боте клуба: правка, права, изоляция клубов, выход из ввода, уведомление |
+| `tests/audit/test_custom_branding.py` | «✨ Своё оформление»: цвета, картинки (в том числе вредные), черновик, предпросмотр, права, сбросы, картинки призов |
 | `tests/audit/test_branding.py` | оформление клуба, префикс кодов, регистрация из Mini App, приветствие, «Сегодня» |
 | `tests/audit/test_reset.py` | сброс ожидания всем, сброс регистрации гостя и очистка данных клуба |
 | `tests/audit/test_guest_texts.py` | гостю бот пишет без эмодзи: регистрация, приветствие, правила, промокод, «Приз получен», кнопки |
@@ -44,7 +46,7 @@ Mini App (из `miniapp/`): `npm run build` — проверка типов и �
 | `pbot`, `platform_on` | `tests/audit/conftest.py` | клиент бота платформы, владелец = 9000 |
 | `strict` | `tests/audit/conftest.py` | `StrictTelegram`: «message is not modified», сбои методов |
 | `lenient_client` | `tests/audit/conftest.py` | получить 500 вместо исключения |
-| `media` | `tests/audit/test_branding.py` | картинки клубов во временную папку |
+| `media` | `tests/audit/conftest.py` | картинки клубов во временную папку |
 | `BotClient`, `message_update`, `callback_update`, `contact_update`, `users_shared_update` | `tests/botkit.py` | отправка обновлений в вебхук бота |
 | `club_with_bot`, `register`, `api`, `nav`, `say` | `tests/audit/conftest.py` | клуб с ботом, регистрация гостя, заголовки `initData`, кнопки пульта |
 

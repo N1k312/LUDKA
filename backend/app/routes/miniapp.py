@@ -27,9 +27,10 @@ from app.crypto import decrypt
 from app.db import get_session
 from app.models import MAX_BIGINT, BotStatus, Club, ClubBot, GameType, Guest, PrizeCode, PrizeOption
 from app.services.codes import code_status
-from app.services import branding, clubs
+from app.services import branding, clubs, custom_branding
 from app.services.guests import accept_consent, get_or_create_guest, is_registered
-from app.services.prizes import rarity
+from app.services.prizes import image_url, rarity
+from app.services.staff import can_customize_branding, role_in_club
 from app.services.wheel import (
     CUPS_COUNT,
     GAME_TITLES,
@@ -97,10 +98,11 @@ Db = Annotated[AsyncSession, Depends(get_session)]
 
 def option_json(o: PrizeOption, options: list[PrizeOption]) -> dict:
     """Приз для гостя: без веса и шанса, только цвет редкости."""
-    return {"id": o.id, "title": o.title, "emoji": o.emoji, "is_empty": o.is_empty, "rarity": rarity(o, options)}
+    return {"id": o.id, "title": o.title, "emoji": o.emoji, "is_empty": o.is_empty,
+            "rarity": rarity(o, options), "image_url": image_url(o.club_id, o.image)}
 
 
-async def games_json(db: AsyncSession, ctx: MiniAppContext, registered: bool) -> list[dict]:
+async def games_json(db: AsyncSession, ctx: MiniAppContext, registered: bool, preview: bool) -> list[dict]:
     configs = await clubs.game_configs(db, ctx.club)
     has_prize = await clubs.has_code_prize(db, ctx.club)
     wait_until = await next_spin_at(db, ctx.guest, ctx.club) if registered else None  # один на все игры
@@ -111,7 +113,7 @@ async def games_json(db: AsyncSession, ctx: MiniAppContext, registered: bool) ->
             "type": game.value,
             "title": GAME_TITLES[game],
             # Пока в клубе нечего выиграть, игры гостю не показываем, даже включённые.
-            "enabled": config.enabled and has_prize,
+            "enabled": preview or (config.enabled and has_prize),
             "cooldown_seconds": ctx.club.cooldown_seconds,
             "next_play_at": wait_until,
         })
@@ -119,11 +121,13 @@ async def games_json(db: AsyncSession, ctx: MiniAppContext, registered: bool) ->
 
 
 @router.get("/me")
-async def me(ctx: Context, db: Db) -> dict:
+async def me(ctx: Context, db: Db, x_preview: Annotated[str | None, Header()] = None) -> dict:
+    # Предпросмотр черновика оформления — только тем, кто может его менять; остальным флаг не действует.
+    preview = x_preview == "1" and can_customize_branding(await role_in_club(db, ctx.club, ctx.user.id))
     registered = ctx.guest is not None and is_registered(ctx.guest)
     config = await wheel_config(db, ctx.club.id)
     wait_until = await next_spin_at(db, ctx.guest, ctx.club) if registered else None
-    games = await games_json(db, ctx, registered)
+    games = await games_json(db, ctx, registered, preview)
     await db.commit()  # game_configs мог дописать недостающие настройки
     return {
         "games": games,
@@ -135,13 +139,14 @@ async def me(ctx: Context, db: Db) -> dict:
             "has_phone": ctx.guest is not None and ctx.guest.phone is not None,
             "has_consent": ctx.guest is not None and ctx.guest.consent_at is not None,
         },
-        "available": await is_available(db, ctx.club),
+        "available": preview or await is_available(db, ctx.club),
         "wheel": {
             "enabled": config is not None and config.enabled,
             "cooldown_seconds": ctx.club.cooldown_seconds,
             "next_spin_at": wait_until,
         },
-        "branding": branding.resolved(ctx.club),
+        "branding": {**branding.resolved(ctx.club), "custom": custom_branding.resolved(ctx.club, preview)},
+        "preview": preview,
     }
 
 
@@ -230,7 +235,7 @@ async def prizes(ctx: Context, db: Db) -> dict:
         return {"prizes": []}
     now = datetime.now(UTC)
     rows = await db.execute(
-        select(PrizeCode, PrizeOption.emoji)
+        select(PrizeCode, PrizeOption.emoji, PrizeOption.image)
         .join(
             PrizeOption,
             (PrizeOption.club_id == PrizeCode.club_id) & (PrizeOption.id == PrizeCode.prize_option_id),
@@ -244,12 +249,13 @@ async def prizes(ctx: Context, db: Db) -> dict:
                 "code": c.code,
                 "title": c.title,
                 "emoji": emoji,
+                "image_url": image_url(c.club_id, image),
                 "status": code_status(c, now),
                 "created_at": c.created_at,
                 "expires_at": c.expires_at,
                 "redeemed_at": c.redeemed_at,
             }
-            for c, emoji in rows
+            for c, emoji, image in rows
         ]
     }
 

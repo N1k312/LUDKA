@@ -1,5 +1,5 @@
 // Колесо фортуны на SVG. Результат приходит с сервера, колесо лишь докручивается до него.
-// Цвет сектора — редкость приза; обод и надпись в центре — из оформления клуба.
+// Цвет сектора — редкость приза; обод и точка в центре — из оформления клуба.
 // В покое колесо медленно вращается (кроме режима «уменьшить движение»).
 
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
@@ -57,12 +57,13 @@ const easeOut = (t: number) => 1 - Math.pow(1 - t, 4);
 interface Props {
   sectors: Sector[];
   colors: WheelColors;
-  hubLabel: string;
+  /** Своя картинка в центре колеса. */
+  hubImage?: string | null;
   /** Медленное вращение в покое. */
   idle?: boolean;
 }
 
-export const Wheel = forwardRef<WheelHandle, Props>(function Wheel({ sectors, colors, hubLabel, idle = true }, ref) {
+export const Wheel = forwardRef<WheelHandle, Props>(function Wheel({ sectors, colors, hubImage, idle = true }, ref) {
   const groupRef = useRef<SVGGElement>(null);
   const rotation = useRef(0);
   const spinning = useRef(false);
@@ -132,7 +133,6 @@ export const Wheel = forwardRef<WheelHandle, Props>(function Wheel({ sectors, co
     },
   }));
 
-  const hubFont = hubLabel.length <= 2 ? 12 : 9;
   return (
     <svg className="wheel" viewBox="-112 -118 224 230" role="img" aria-label="Колесо фортуны">
       <circle r={RADIUS + 8} fill={colors.rim} />
@@ -145,9 +145,13 @@ export const Wheel = forwardRef<WheelHandle, Props>(function Wheel({ sectors, co
             <g key={s.id}>
               <path d={sectorPath(center, step)} fill={fill} stroke="#0f111a" strokeWidth="1.6" />
               <g transform={`rotate(${center})`}>
-                <g transform="translate(-6.5 -89)" style={{ color: "#ffffff" }} opacity={0.9}>
-                  <PrizeIcon empty={s.is_empty} size={13} />
-                </g>
+                {s.image_url ? (
+                  <image href={s.image_url} x={-10} y={-94} width={20} height={20} preserveAspectRatio="xMidYMid meet" />
+                ) : (
+                  <g transform="translate(-6.5 -89)" style={{ color: "#ffffff" }} opacity={0.9}>
+                    <PrizeIcon empty={s.is_empty} size={13} />
+                  </g>
+                )}
                 <text y={-62} className="wheel-label">
                   {lines.map((l, k) => (
                     <tspan key={k} x={0} dy={k === 0 ? 0 : 8.5}>{l}</tspan>
@@ -163,9 +167,15 @@ export const Wheel = forwardRef<WheelHandle, Props>(function Wheel({ sectors, co
         return <circle key={i} cx={x} cy={y} r={2} className="wheel-bulb" />;
       })}
       <circle r={16} className="wheel-hub" style={{ stroke: "var(--accent)" }} />
-      <text y={hubFont / 2.6} className="wheel-hub-text" fill="#ffffff" style={{ fontSize: hubFont }}>
-        {hubLabel}
-      </text>
+      {hubImage ? (
+        <>
+          <clipPath id="wheel-hub-clip"><circle r={14} /></clipPath>
+          <image href={hubImage} x={-14} y={-14} width={28} height={28} clipPath="url(#wheel-hub-clip)"
+            preserveAspectRatio="xMidYMid slice" />
+        </>
+      ) : (
+        <circle r={5} style={{ fill: "var(--accent)" }} />
+      )}
       <path d="M-10 -116 L10 -116 L0 -94 Z" className="wheel-pointer" />
     </svg>
   );

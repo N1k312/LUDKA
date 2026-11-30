@@ -126,7 +126,7 @@ class Club(Base):
     )
     # Правила акции, которые гость видит в Mini App.
     rules_text: Mapped[str | None] = mapped_column(Text)
-    # Оформление клуба: палитра, надпись колеса, префикс кодов, тексты, картинки.
+    # Оформление клуба: палитра, префикс кодов, логотип.
     # См. app/services/branding.py; пусто — оформление по умолчанию.
     branding: Mapped[dict | None] = mapped_column(JSONB)
     # Лимит один на все игры: сыграл в любую — следующая игра через столько секунд.
@@ -227,6 +227,8 @@ class PrizeOption(Base):
     weight: Mapped[int] = mapped_column(Integer)
     is_empty: Mapped[bool] = mapped_column(Boolean, default=False)
     ttl_days: Mapped[int] = mapped_column(Integer, default=14)
+    # Картинка приза в MEDIA_DIR/<club_id>/; пусто — стандартный значок.
+    image: Mapped[str | None] = mapped_column(String(64))
     # Порядок сектора на колесе.
     position: Mapped[int] = mapped_column(Integer, default=0)
     # Выключенный приз не выпадает, но старые игры и промокоды на него ссылаются.

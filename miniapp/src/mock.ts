@@ -1,16 +1,16 @@
 // Мок бэкенда для разработки интерфейса в обычном браузере: /app/?mock
 // Варианты: ?mock=unregistered, ?mock=unavailable, ?mock=cooldown, ?mock=slow (медленная загрузка),
-// ?mock=offline (нет связи). Оформление клуба: &brand=neon|sunset|ocean|forest|gold (+ &logo).
+// ?mock=offline (нет связи). Оформление клуба: &brand=neon|sunset|ocean|forest|gold (+ &logo); своё оформление: &custom, &custom=color, &font=russo|play|unbounded; &preview.
 // В production-сборку не попадает (isMock ложен вне `npm run dev`).
 
-import type { Branding, Game, GameType, Me, Prize, Sector, SpinResult } from "./api";
+import type { Branding, CustomBranding, Game, GameType, Me, Prize, Sector, SpinResult } from "./api";
 import { ApiError } from "./api";
 
 const params = new URLSearchParams(window.location.search);
 const variant = params.get("mock") ?? "";
 const DAY = 24 * 3600 * 1000;
 
-const PALETTES: Record<string, Omit<Branding, "palette" | "hub_label" | "code_prefix" | "logo_url" | "texts" | "customized">> = {
+const PALETTES: Record<string, Omit<Branding, "palette" | "code_prefix" | "logo_url" | "customized">> = {
   classic: { accent: "#7c5cff", empty: "#5b6475", rim: "#232733",
              wheel: ["#7c5cff", "#ff5c8a", "#ffb03b", "#2ec4b6", "#4d8cff", "#ff7a45"] },
   neon: { accent: "#00d4ff", empty: "#3a3f55", rim: "#0d0f1a",
@@ -29,21 +29,33 @@ const LOGO = "data:image/svg+xml," + encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='#111'/>" +
   "<text x='32' y='42' font-size='28' font-family='Arial' font-weight='700' text-anchor='middle' fill='#00d4ff'>CA</text></svg>");
 
+const art = (color: string) => "data:image/svg+xml," + encodeURIComponent(
+  `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='30' fill='${color}'/></svg>`);
+const PHOTO = "data:image/svg+xml," + encodeURIComponent(
+  "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 200'><rect width='100' height='200' fill='#ffcc00'/>" +
+  "<circle cx='50' cy='60' r='40' fill='#ffffff'/></svg>");
+// &custom — картинки и цвета, &custom=color — фон цветом.
+const CUSTOM: CustomBranding = {
+  accent: "#ffe600", accent_text: "#10121a", rim: "#ff00aa", font: params.get("font") ?? "russo",
+  background: params.get("custom") === "color"
+    ? { color: "#1a0b2e", color2: "#0b1a2e", image_url: null }
+    : { color: null, color2: null, image_url: PHOTO },
+  images: { card_wheel: art("#f00"), card_cups: null, card_case: "/broken.webp", cup: art("#0ff"), case: art("#0f0"), hub: art("#fff") },
+};
+
 const branding: Branding = {
   palette: PALETTES[brandKey] ? brandKey : "classic",
   ...(PALETTES[brandKey] ?? PALETTES.classic),
-  hub_label: brandKey ? "CA" : "GG",
   code_prefix: brandKey ? "CA" : "GG",
   logo_url: params.has("logo") ? LOGO : null,
-  texts: brandKey
-    ? { win: "Красава! Забирай приз у админа Cyber Arena 💪", lose: "Не в этот раз — ждём тебя через неделю!" }
-    : { win: null, lose: null },
   customized: Boolean(brandKey),
+  custom: params.has("custom") ? CUSTOM : undefined,
 };
 
 // Призы общие для всех игр.
 const sectors: Sector[] = [
-  { id: 1, title: "1 час игры", emoji: "🎮", is_empty: false, rarity: "common" },
+  { id: 1, title: "1 час игры", emoji: "🎮", is_empty: false, rarity: "common",
+    image_url: params.has("custom") ? art("#ff8800") : null },
   { id: 2, title: "Энергетик", emoji: "🥤", is_empty: false, rarity: "common" },
   { id: 3, title: "Повезёт в следующий раз", emoji: "😔", is_empty: true, rarity: "empty" },
   { id: 4, title: "Скидка 10%", emoji: "💸", is_empty: false, rarity: "rare" },
@@ -109,6 +121,7 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
       })),
       wheel: { enabled: true, cooldown_seconds: 7 * 24 * 3600, next_spin_at: nextAt },
       branding,
+      preview: params.has("preview"),
     };
     return me as T;
   }

@@ -1,8 +1,8 @@
 // Иконки и картинки интерфейса гостя — свои SVG вместо эмодзи: выглядят одинаково
 // на любом телефоне и не похожи на шаблон. Цвет — currentColor (наследуется от текста).
 
-import type { ReactNode } from "react";
-import type { GameType } from "./api";
+import { useState, type ReactNode } from "react";
+import type { GameType, Sector } from "./api";
 
 export type IconName =
   | "gamepad" | "gift" | "rules" | "volume" | "mute" | "offline" | "lock" | "alert" | "pause"
@@ -127,6 +127,33 @@ export function Icon({ name, size = 20, className }: { name: IconName; size?: nu
 /** Значок приза: подарок или «пусто». Цвет — от редкости (класс rarity-* у родителя). */
 export function PrizeIcon({ empty, size = 22 }: { empty: boolean; size?: number }) {
   return <Icon name={empty ? "x" : "gift"} size={size} className="prize-icon" />;
+}
+
+/** Картинка с запасным вариантом: не загрузилась — показываем стандартную. */
+export function Picture({ src, size, className, fallback }: {
+  src: string | null | undefined;
+  size?: number;
+  className?: string;
+  fallback: ReactNode;
+}) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!src || failed === src) return <>{fallback}</>;
+  return (
+    <img className={`picture ${className ?? ""}`} src={src} alt="" width={size} height={size} draggable={false}
+      onError={() => setFailed(src)} />
+  );
+}
+
+/** Приз: своя картинка клуба или значок. Картинка крупнее значка — чтобы её было видно. */
+export function PrizePicture({ prize, size = 22, scale = 1.5 }: {
+  prize: Pick<Sector, "is_empty" | "image_url">;
+  size?: number;
+  scale?: number;
+}) {
+  return (
+    <Picture src={prize.image_url} size={Math.round(size * scale)}
+      fallback={<PrizeIcon empty={prize.is_empty} size={size} />} />
+  );
 }
 
 // --- Картинки игр -------------------------------------------------------------------------

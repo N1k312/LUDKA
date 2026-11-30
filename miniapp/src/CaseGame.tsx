@@ -4,7 +4,7 @@
 
 import { forwardRef, useImperativeHandle, useRef, useState } from "react";
 import type { Rarity, Sector } from "./api";
-import { CaseArt, PrizeIcon } from "./Icon";
+import { CaseArt, Picture, PrizePicture } from "./Icon";
 import { RARITY_LABEL, byRarity, rarityOf } from "./rarity";
 import { tick as soundTick } from "./sound";
 import { haptic, reducedMotion } from "./telegram";
@@ -31,7 +31,10 @@ function decorative(prizes: Sector[]): Sector {
 
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 4);
 
-export const CaseGame = forwardRef<CaseHandle, { prizes: Sector[] }>(function CaseGame({ prizes }, ref) {
+export const CaseGame = forwardRef<CaseHandle, { prizes: Sector[]; caseImage?: string | null }>(function CaseGame(
+  { prizes, caseImage },
+  ref,
+) {
   const stripRef = useRef<HTMLDivElement>(null);
   const reelRef = useRef<HTMLDivElement>(null);
   const [items, setItems] = useState<Sector[] | null>(null);
@@ -77,14 +80,16 @@ export const CaseGame = forwardRef<CaseHandle, { prizes: Sector[] }>(function Ca
 
   return (
     <>
-      {!items && <div className="case-box" aria-hidden="true"><CaseArt size={120} /></div>}
+      {!items && <div className="case-box" aria-hidden="true">
+        <Picture src={caseImage} className="case-picture" fallback={<CaseArt size={120} />} />
+      </div>}
       {items && (
         <div className="reel" ref={reelRef}>
           <div className="reel-marker" />
           <div className="reel-strip" ref={stripRef}>
             {items.map((p, i) => (
               <div key={i} className={`reel-item rarity-${rarityOf(p)} ${won && i === WIN ? "reel-win" : ""}`}>
-                <PrizeIcon empty={p.is_empty} size={30} />
+                <PrizePicture prize={p} size={30} />
                 {p.is_empty ? "Пусто" : p.title}
               </div>
             ))}
@@ -95,7 +100,7 @@ export const CaseGame = forwardRef<CaseHandle, { prizes: Sector[] }>(function Ca
       <div className="chips">
         {byRarity(prizes).map((p) => (
           <span key={p.id} className={`chip rarity-${rarityOf(p)}`} title={RARITY_LABEL[rarityOf(p)]}>
-            <PrizeIcon empty={p.is_empty} size={14} /> {p.is_empty ? "Пусто" : p.title}
+            <PrizePicture prize={p} size={14} /> {p.is_empty ? "Пусто" : p.title}
           </span>
         ))}
       </div>

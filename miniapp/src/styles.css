@@ -30,7 +30,8 @@ body {
   min-height: 100%;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-synthesis: var(--font-synthesis, weight style);
+  font-family: var(--font, -apple-system), -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -40,6 +41,44 @@ body {
     radial-gradient(600px 400px at 110% 40%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%),
     var(--bg);
   background-attachment: fixed;
+}
+
+/* Свой фон клуба: отдельный слой, а не background-attachment — он дёргается на iOS. */
+.bg-layer {
+  display: none;
+}
+
+.custom-bg body {
+  background: transparent;
+}
+
+.custom-bg .bg-layer {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--bg-fill) center / cover no-repeat;
+}
+
+/* На картинке приглушённый текст теряется — делаем его светлее. */
+.custom-bg {
+  --hint: #cfcde0;
+}
+
+.picture {
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.case-picture {
+  height: 150px;
+  max-width: 100%;
+}
+
+.badge-preview {
+  background: color-mix(in srgb, var(--accent) 30%, var(--bg3));
+  color: var(--text);
 }
 
 button {
@@ -445,12 +484,6 @@ h2 {
   stroke-width: 4;
 }
 
-.wheel-hub-text {
-  font-size: 12px;
-  font-weight: 800;
-  text-anchor: middle;
-}
-
 .wheel-pointer {
   fill: #ffffff;
   stroke: var(--accent);
@@ -519,7 +552,8 @@ h2 {
   z-index: 2;
 }
 
-.cup-body svg {
+.cup-body svg,
+.cup-body .picture {
   height: 100%;
   width: auto;
   filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.55));
@@ -692,10 +726,6 @@ h2 {
   background: var(--bg3);
   border: 1px dashed color-mix(in srgb, var(--text) 25%, transparent);
   user-select: all;
-}
-
-.modal-note {
-  margin: 0 0 12px;
 }
 
 .modal .button + .button {

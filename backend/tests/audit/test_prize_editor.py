@@ -6,7 +6,7 @@ import pytest
 from aiogram import methods
 from sqlalchemy import select
 
-from app.bots.admin import GAMES_BUTTON, OLD_GAMES_BUTTON, PRIZES_BUTTON, STAFF_BUTTON, TODAY_BUTTON
+from app.bots.admin import GAMES_BUTTON, OLD_GAMES_BUTTON, BRAND_BUTTON, PRIZES_BUTTON, STAFF_BUTTON, TODAY_BUTTON
 from app.bots.dispatcher import dp
 from app.bots.prize_editor import (
     ADD,
@@ -154,6 +154,17 @@ async def test_add_prize_without_chance_asks_again(session, telegram, client):
     assert added.weight == 5
 
 
+@pytest.mark.parametrize("field", [EDIT_TITLE, EDIT_WEIGHT, EDIT_TTL])
+async def test_photo_instead_of_text_does_not_crash(session, telegram, client, field):
+    """Баг 2026-12-01: фото во время ввода роняло фильтр is_input (у фото нет текста)."""
+    club, bot, rows = await setup(session, telegram, client)
+    await bot.send(press(f"{field}{rows[0].id}"))
+    await bot.send(message_update(user_id=SUPER, photo=[
+        {"file_id": "p", "file_unique_id": "p", "width": 90, "height": 90}]))
+    await session.refresh(rows[0])
+    assert (rows[0].title, rows[0].weight) == ("Час игры", 30)
+
+
 async def test_sector_limit(session, telegram, client):
     club, bot, _ = await setup(session, telegram, client)
     for i in range(prizes.MAX_SECTORS - len(PRIZES)):
@@ -253,7 +264,8 @@ async def test_admin_keyboard_has_no_prizes_button(session, telegram, client):
 
     labels = lambda m: [b.text for row in m.reply_markup.keyboard for b in row]  # noqa: E731
     assert GAMES_BUTTON not in labels(admin_reply)
-    assert labels(super_reply) == ["📷 Сканировать QR", TODAY_BUTTON, "🙋 Гости", GAMES_BUTTON, STAFF_BUTTON]
+    assert labels(super_reply) == ["📷 Сканировать QR", TODAY_BUTTON, "🙋 Гости", GAMES_BUTTON, STAFF_BUTTON,
+                                   BRAND_BUTTON]
 
 
 async def test_demoted_superadmin_cannot_finish_input(session, telegram, client):

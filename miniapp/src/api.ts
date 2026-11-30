@@ -4,16 +4,28 @@
 import { tg } from "./telegram";
 import { mockFetch, mockShareContact } from "./mock";
 
+export type ImageKey = "card_wheel" | "card_cups" | "card_case" | "cup" | "case" | "hub";
+
+/** null — стандартное. */
+export interface CustomBranding {
+  accent: string | null;
+  accent_text: string | null;
+  rim: string | null;
+  font: string | null;
+  background: { color: string | null; color2: string | null; image_url: string | null };
+  images: Record<ImageKey, string | null>;
+}
+
 export interface Branding {
   palette: string;
   accent: string;
   wheel: string[];
   empty: string;
   rim: string;
-  hub_label: string;
   code_prefix: string;
   logo_url: string | null;
-  texts: { win: string | null; lose: string | null };
+  /** Своё оформление клуба; нет у сервера старой версии. */
+  custom?: CustomBranding;
   /** false — клуб не настраивал оформление: цвета кнопок берутся из темы Telegram. */
   customized: boolean;
 }
@@ -38,6 +50,8 @@ export interface Me {
   games: Game[];
   wheel: { enabled: boolean; cooldown_seconds: number | null; next_spin_at: string | null };
   branding: Branding;
+  /** Предпросмотр черновика оформления: играть нельзя. */
+  preview?: boolean;
 }
 
 export interface Sector {
@@ -46,6 +60,8 @@ export interface Sector {
   emoji: string | null;
   is_empty: boolean;
   rarity: Rarity;
+  /** Картинка приза; null — стандартный значок. */
+  image_url?: string | null;
 }
 
 export interface SpinResult {
@@ -62,6 +78,7 @@ export interface Prize {
   code: string;
   title: string;
   emoji: string | null;
+  image_url?: string | null;
   status: PrizeStatus;
   created_at: string;
   expires_at: string;
@@ -98,6 +115,7 @@ async function request<T>(method: "GET" | "POST", path: string, body?: unknown):
       headers: {
         Authorization: `tma ${initData}`,
         "X-Bot-Id": botId,
+        ...(params.has("preview") ? { "X-Preview": "1" } : {}),
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),

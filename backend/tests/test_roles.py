@@ -96,10 +96,10 @@ async def test_superadmin_panel_can_add_admins_but_not_superadmin(bot_a):
     assert SUPERADMIN_BUTTON not in buttons(reply)
 
 
-async def test_admin_panel_has_only_codes(bot_a):
+async def test_admin_panel_has_codes_and_branding(bot_a):
     [reply] = await bot_a.send(message_update("/admin", user_id=ADMIN_A))
 
-    assert buttons(reply) == ["📷 Сканировать QR", "📋 Сегодня", "🙋 Гости"]
+    assert buttons(reply) == ["📷 Сканировать QR", "📋 Сегодня", "🙋 Гости", "🎨 Оформление"]
 
 
 async def test_add_admin_from_staff_screen_and_back(bot_a):

@@ -26,7 +26,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models import Club, Guest
-from app.services import branding
 from app.services.guests import (
     PhoneTakenError,
     accept_consent,
@@ -103,8 +102,7 @@ def fits(text: str) -> bool:
 
 
 def welcome_text(club: Club) -> str:
-    custom = branding.text(club, "welcome")
-    body = html.quote(custom) if custom else (
+    body = (
         "Играйте в бесплатные игры клуба и выигрывайте бонусы. Выигранный приз получите "
         "у администратора по промокоду — он появится в разделе «Мои призы»."
     )
