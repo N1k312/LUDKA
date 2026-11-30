@@ -131,6 +131,8 @@ class Club(Base):
     branding: Mapped[dict | None] = mapped_column(JSONB)
     # Лимит один на все игры: сыграл в любую — следующая игра через столько секунд.
     cooldown_seconds: Mapped[int] = mapped_column(Integer, default=7 * 24 * 3600, server_default="604800")
+    # «Сбросить ожидание всем»: игры до этого момента в лимит не считаются.
+    cooldown_reset_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = created_at_column()
 
 

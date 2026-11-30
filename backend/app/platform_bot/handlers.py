@@ -1075,16 +1075,44 @@ async def data_menu(callback: CallbackQuery, callback_data: Nav, db: AsyncSessio
         f"🧹 <b>Сброс данных</b> · {html.quote(club.name)}\n\n"
         f"Гостей: {n['guests']} · игр: {n['plays']} · промокодов: {n['codes']} "
         f"(активных: {n['active_codes']}) · записей журнала: {n['log']}\n\n"
+        "⏱ <b>Сбросить ожидание всем</b> — все гости клуба смогут сыграть сразу. "
+        "Гости, игры и промокоды остаются.\n\n"
         "👤 <b>Сбросить регистрацию гостя</b> — снимает номер и согласие одного человека, "
         "его игры и промокоды остаются. Удобно для проверки регистрации.\n\n"
         "🗑 <b>Очистить игровые данные</b> — удаляет всех гостей, игры, промокоды и журнал проверок "
         "этого клуба. Бот, призы, сотрудники, подписка, оформление и правила остаются."
     )
     await show(callback, text, kb(
+        [btn("⏱ Сбросить ожидание всем", "wait_reset", club.id)],
         [btn("👤 Сбросить регистрацию гостя", "reset_guest", club.id)],
         [btn("🗑 Очистить игровые данные", "wipe", club.id)],
         [btn("⬅️ К клубу", "club", club.id)],
     ))
+
+
+@router.callback_query(Nav.filter(F.action == "wait_reset"))
+async def wait_reset_menu(callback: CallbackQuery, callback_data: Nav, db: AsyncSession, state: FSMContext) -> None:
+    await state.clear()
+    club = await get_club(db, callback_data.club_id)
+    await show(
+        callback,
+        f"⏱ <b>Сбросить ожидание всем</b> · {html.quote(club.name)}\n\n"
+        f"Сейчас ждут следующей игры: {await clubs.waiting_guests(db, club)}. После сброса они смогут сыграть сразу "
+        f"и, возможно, выиграть ещё приз. Дальше лимит действует как обычно: "
+        f"одна игра раз в {human_seconds(club.cooldown_seconds)}\n\n"
+        "Гости, игры и промокоды останутся. Отменить сброс нельзя.",
+        kb([btn("Да, сбросить", "wait_reset_yes", club.id), btn("Нет", "data", club.id)]),
+    )
+
+
+@router.callback_query(Nav.filter(F.action == "wait_reset_yes"))
+async def wait_reset_yes(callback: CallbackQuery, callback_data: Nav, db: AsyncSession) -> None:
+    club = await get_club(db, callback_data.club_id)
+    waiting = await clubs.reset_cooldowns(db, club)
+    await db.commit()  # сначала база, потом Telegram
+    await show(callback, f"✅ Ожидание сброшено у гостей: {waiting}. Все гости клуба «{html.quote(club.name)}» "
+                         "могут играть. Открытый Mini App покажет это после повторного открытия.",
+               kb([btn("⬅️ Сброс данных", "data", club.id), btn("К клубу", "club", club.id)]))
 
 
 @router.callback_query(Nav.filter(F.action == "reset_guest"))

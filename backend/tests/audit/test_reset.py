@@ -93,6 +93,40 @@ async def test_reset_guest_registration_keeps_history(session, telegram, client,
     assert "сброшена" in pbot.texts()[0]
 
 
+async def can_play(client, token, bot_id) -> bool:
+    me = (await client.get("/api/me", headers=api(token, bot_id, GUEST))).json()
+    return all(g["next_play_at"] is None for g in me["games"])
+
+
+async def test_wait_reset_needs_confirmation_and_keeps_data(session, telegram, client, pbot):
+    club, _ = await played_club(session, client, "Arena", TOKEN_A, BOT_A)
+    other, _ = await played_club(session, client, "Другой", TOKEN_B, BOT_B)
+
+    await pbot.send(nav("wait_reset", club.id))
+    assert "ждут следующей игры: 1" in pbot.texts()[-1]
+    assert not await can_play(client, TOKEN_A, BOT_A)  # пока не подтвердили — ничего не меняется
+
+    await pbot.send(nav("wait_reset_yes", club.id))
+
+    assert "сброшено у гостей: 1" in pbot.texts()[-1]
+    assert await can_play(client, TOKEN_A, BOT_A)
+    assert not await can_play(client, TOKEN_B, BOT_B)  # чужой клуб не тронут
+    for model in (Guest, Play, PrizeCode, RedemptionLog):
+        assert await count(session, model, club.id) == 1 == await count(session, model, other.id)
+
+
+async def test_limit_works_again_after_wait_reset(session, telegram, client, pbot):
+    club, _ = await played_club(session, client, "Arena", TOKEN_A, BOT_A)
+    await pbot.send(nav("wait_reset_yes", club.id))
+
+    first = await client.post("/api/spin", headers=api(TOKEN_A, BOT_A, GUEST))
+    second = await client.post("/api/spin", headers=api(TOKEN_A, BOT_A, GUEST))
+
+    assert (first.status_code, second.status_code) == (200, 429)
+    await pbot.send(nav("wait_reset", club.id))
+    assert "ждут следующей игры: 1" in pbot.texts()[-1]
+
+
 async def test_reset_unknown_guest(session, telegram, client, pbot):
     club, _ = await club_with_bot(session, "Arena", TOKEN_A)
     await pbot.send(nav("reset_guest", club.id))
@@ -105,9 +139,11 @@ async def test_stranger_cannot_wipe_or_reset(session, telegram, client, pbot):
 
     await pbot.send(nav("wipe", club.id, user_id=STRANGER))
     await pbot.send(say("Arena", user_id=STRANGER))
+    await pbot.send(nav("wait_reset_yes", club.id, user_id=STRANGER))
     await pbot.send(nav("reset_guest", club.id, user_id=STRANGER))
     await pbot.send(users_shared_update(PICK_RESET_GUEST, GUEST, user_id=STRANGER))
 
     guest = await session.scalar(select(Guest).where(Guest.club_id == club.id).execution_options(populate_existing=True))
     assert guest.phone is not None and await count(session, PrizeCode, club.id) == 1
+    assert not await can_play(client, TOKEN_A, BOT_A)
     assert all(a.show_alert for a in pbot.answers())

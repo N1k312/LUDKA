@@ -104,7 +104,7 @@ async def last_play_at(db: AsyncSession, guest: Guest) -> datetime | None:
 async def next_spin_at(db: AsyncSession, guest: Guest, club: Club) -> datetime | None:
     """Когда можно играть снова (лимит один на все игры); None — можно сейчас."""
     last = await last_play_at(db, guest)
-    if last is None:
+    if last is None or (club.cooldown_reset_at is not None and last <= club.cooldown_reset_at):
         return None
     available = last + timedelta(seconds=club.cooldown_seconds)
     return available if available > datetime.now(UTC) else None

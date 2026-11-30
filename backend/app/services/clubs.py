@@ -1,6 +1,6 @@
 """Операции суперадмина над клубами — общие для бота платформы и консоли app.cli."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, exists, func, select, update
@@ -148,6 +148,27 @@ async def set_cooldown(db: AsyncSession, club: Club, seconds: int) -> None:
     """Лимит клуба — один на все игры."""
     club.cooldown_seconds = seconds
     await db.flush()
+
+
+async def waiting_guests(db: AsyncSession, club: Club) -> int:
+    """Сколько гостей клуба сейчас ждут следующей игры."""
+    since = datetime.now(UTC) - timedelta(seconds=club.cooldown_seconds)
+    if club.cooldown_reset_at is not None:
+        since = max(since, club.cooldown_reset_at)
+    return await db.scalar(
+        select(func.count(func.distinct(Play.guest_id))).where(Play.club_id == club.id, Play.played_at > since)
+    )
+
+
+async def reset_cooldowns(db: AsyncSession, club: Club) -> int:
+    """Все гости клуба могут играть сразу. Гости, игры и промокоды не меняются.
+
+    Возвращает, сколько гостей ждали. Следующая игра снова запускает лимит.
+    """
+    waiting = await waiting_guests(db, club)
+    club.cooldown_reset_at = datetime.now(UTC)
+    await db.flush()
+    return waiting
 
 
 def split_emoji(text: str) -> tuple[str | None, str]:
