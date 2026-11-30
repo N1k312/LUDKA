@@ -127,6 +127,21 @@ async def test_add_empty_sector_with_just_a_number(session, telegram, client):
     assert added.is_empty and added.title == "Повезёт в следующий раз"
 
 
+async def test_adding_prize_offers_empty_one(session, telegram, client):
+    """В сообщении «➕ Приз» сразу есть кнопка пустого приза, и она переключает ввод."""
+    club, bot, _ = await setup(session, telegram, client)
+
+    [ask] = await bot.send(press(ADD))
+    [other] = [b for row in ask.reply_markup.inline_keyboard for b in row]
+    assert other.text == "😔 Добавить пустой приз" and other.callback_data == ADD_EMPTY
+    await bot.send(press(other.callback_data))
+    await bot.send(text("17"))
+
+    added = await session.scalar(select(PrizeOption).where(PrizeOption.club_id == club.id,
+                                                           PrizeOption.weight == 17))
+    assert added.is_empty
+
+
 async def test_add_prize_without_chance_asks_again(session, telegram, client):
     club, bot, _ = await setup(session, telegram, client)
     await bot.send(press(ADD))

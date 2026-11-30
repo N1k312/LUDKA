@@ -115,11 +115,11 @@ async def test_full_club_onboarding_through_buttons(session, pbot):
     assert not any(CLUB_TOKEN in t for t in pbot.texts())
 
     # 3. Призы: обычный и пустой
-    for title, weight, empty in (("🎮 1 час игры", "70", 0), ("😔 Повезёт в следующий раз", "30", 1)):
-        await pbot.send(nav("prize_add", club.id))
-        await pbot.send(say(title))
-        await pbot.send(say(weight))
-        await pbot.send(nav("prize_kind", club.id, empty))
+    await pbot.send(nav("prize_add", club.id))
+    await pbot.send(say("🎮 1 час игры"))
+    await pbot.send(say("70"))
+    await pbot.send(nav("prize_empty", club.id))
+    await pbot.send(say("30"))
     prizes = list(await session.scalars(select(PrizeOption).where(PrizeOption.club_id == club.id)))
     assert [(p.emoji, p.title, p.weight, p.is_empty) for p in prizes] == [
         ("🎮", "1 час игры", 70, False), ("😔", "Повезёт в следующий раз", 30, True)]
@@ -176,7 +176,6 @@ async def test_removed_prize_is_deactivated_not_deleted(session, pbot):
     await pbot.send(nav("prize_add", club.id))
     await pbot.send(say("Энергетик"))
     await pbot.send(say("10"))
-    await pbot.send(nav("prize_kind", club.id, 0))
     prize = await session.scalar(select(PrizeOption).where(PrizeOption.club_id == club.id))
     session.add(PrizeOption(club_id=club.id, title="Второй приз", weight=10))  # последний нельзя
     await session.flush()
@@ -185,6 +184,53 @@ async def test_removed_prize_is_deactivated_not_deleted(session, pbot):
 
     await session.refresh(prize)
     assert prize.active is False
+
+
+def labels(message) -> list[str]:
+    return [b.text for row in message.reply_markup.inline_keyboard for b in row]
+
+
+async def test_empty_prize_is_offered_right_away(session, pbot):
+    """«➕ Добавить приз» сразу предлагает пустой; у пустого спрашивается только шанс."""
+    await pbot.send(nav("new"))
+    await pbot.send(say("Клуб"))
+    club = await session.scalar(select(Club).where(Club.name == "Клуб"))
+
+    await pbot.send(nav("prize_add", club.id))
+    assert "😔 Добавить пустой приз" in labels(pbot.telegram.of(methods.EditMessageText)[-1])
+    await pbot.send(say("Кола"))  # начали обычный приз, но передумали
+    await pbot.send(nav("prize_empty", club.id))
+    await pbot.send(say("много"))
+    assert "шанс числом" in pbot.texts()[-1]
+    await pbot.send(say("40%"))
+    added = pbot.telegram.of(methods.SendMessage)[-1]
+    assert "Пустой приз добавлен" in added.text and "😔 Пустой приз" in labels(added)
+
+    await pbot.send(nav("prize_empty", club.id))
+    await pbot.send(say("🙈 Мимо 20"))
+
+    rows = list(await session.scalars(
+        select(PrizeOption).where(PrizeOption.club_id == club.id).order_by(PrizeOption.id)))
+    assert [(p.title, p.weight, p.is_empty) for p in rows] == [
+        ("Повезёт в следующий раз", 40, True), ("Мимо", 20, True)]
+
+
+async def test_prize_list_hints_when_no_empty_prize(session, pbot):
+    await pbot.send(nav("new"))
+    await pbot.send(say("Клуб"))
+    club = await session.scalar(select(Club).where(Club.name == "Клуб"))
+    await pbot.send(nav("prize_add", club.id))
+    await pbot.send(say("Кола"))
+    await pbot.send(say("60"))
+    assert "Пустого приза нет" in pbot.texts()[-1]
+
+    await pbot.send(nav("prize_empty", club.id))
+    assert "до 100 осталось 40" in pbot.texts()[-1]
+    await pbot.send(say("40"))
+    assert "Пустого приза нет" not in pbot.texts()[-1]
+
+    await pbot.send(nav("prize_kind", club.id, 1))  # кнопка старого сообщения
+    assert pbot.telegram.of(methods.AnswerCallbackQuery)[-1].show_alert
 
 
 async def test_invalid_weight_asks_again(session, pbot):

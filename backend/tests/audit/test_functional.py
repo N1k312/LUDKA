@@ -93,11 +93,9 @@ async def test_f02_platform_onboarding_to_first_redemption(session, telegram, cl
     club = await session.scalar(select(Club).where(Club.name == "Cyber Arena"))
     await pbot.send(nav("bot", club.id))
     await pbot.send(say(TOKEN_A))
-    for title, weight, empty in (("🎮 1 час игры", "1", 0),):
-        await pbot.send(nav("prize_add", club.id))
-        await pbot.send(say(title))
-        await pbot.send(say(weight))
-        await pbot.send(nav("prize_kind", club.id, empty))
+    await pbot.send(nav("prize_add", club.id))
+    await pbot.send(say("🎮 1 час игры"))
+    await pbot.send(say("1"))
     await pbot.send(nav("super", club.id))
     await pbot.send(users_shared_update(PICK_SUPERADMIN, SUPER, user_id=OWNER))
 

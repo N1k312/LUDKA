@@ -111,6 +111,18 @@ def chance(prize: PrizeOption, prizes: list[PrizeOption]) -> str:
     return f"{percent:.1f}".removesuffix(".0") + "%"
 
 
+def total_hint(prizes: list[PrizeOption]) -> str:
+    """Подсказка при вводе шанса: сколько уже занято и сколько осталось до 100."""
+    if not prizes:
+        return "Удобно, когда сумма шансов всех призов равна 100."
+    total = sum(p.weight for p in prizes)
+    return f"Сейчас сумма шансов: {total}" + (f" — до 100 осталось {100 - total}." if total < 100 else ".")
+
+
+EMPTY_ASK = ("Отправьте шанс пустого приза числом, например <code>30</code>. "
+             "Можно с названием: <code>😔 Повезёт в следующий раз 30</code>.")
+
+
 def warnings(prizes: list[PrizeOption]) -> list[str]:
     playable = [p for p in prizes if p.weight > 0]
     if not playable:

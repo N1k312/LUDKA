@@ -72,7 +72,7 @@ class PF(StatesGroup):
     bot_token = State()
     prize_title = State()
     prize_weight = State()
-    prize_kind = State()
+    prize_empty = State()
     prize_edit = State()
     rules_text = State()
     pay_amount = State()
@@ -397,7 +397,10 @@ async def prizes_view(db: AsyncSession, club: Club) -> tuple[str, InlineKeyboard
               "Гости видят только цвет: 🔴 до 5% · 🔵 до 20% · 🟢 чаще."]
     rows = [[btn(f"✏️ {prize_service.label(p)}"[:50], "prize_card", club.id, p.id),
               btn("🗑", "prize_del", club.id, p.id)] for p in prizes]
-    rows.append([btn("➕ Добавить приз", "prize_add", club.id), btn("⬅️ К клубу", "club", club.id)])
+    if prizes and not any(p.is_empty for p in prizes):
+        lines += ["", "ℹ️ Пустого приза нет: каждая игра даёт выигрыш."]
+    rows.append([btn("➕ Добавить приз", "prize_add", club.id), btn("😔 Пустой приз", "prize_empty", club.id)])
+    rows.append([btn("⬅️ К клубу", "club", club.id)])
     return "\n".join(lines), kb(*rows)
 
 
@@ -494,7 +497,10 @@ async def prize_add(callback: CallbackQuery, callback_data: Nav, state: FSMConte
     await state.set_state(PF.prize_title)
     await state.update_data(club_id=callback_data.club_id)
     await show(callback, "🎁 Отправьте приз — эмодзи и название, он появится во всех играх. "
-               "Например, <code>🎮 1 час игры</code>.", back(callback_data.club_id))
+               "Например, <code>🎮 1 час игры</code>.\n\n"
+               "Или добавьте пустой приз («повезёт в следующий раз») — для него нужен только шанс.",
+               kb([btn("😔 Добавить пустой приз", "prize_empty", callback_data.club_id)],
+                  [btn("⬅️ К призам", "prizes", callback_data.club_id)]))
 
 
 @router.message(PF.prize_title, F.text)
@@ -504,14 +510,15 @@ async def prize_title(message: Message, db: AsyncSession, state: FSMContext) -> 
         await message.answer("Название — до 128 символов. Попробуйте ещё раз.")
         return
     data = await state.get_data()
-    total = sum(p.weight for p in await clubs.active_prizes(db, await get_club(db, data["club_id"])))
+    prizes = await clubs.active_prizes(db, await get_club(db, data["club_id"]))
     await state.update_data(emoji=emoji, title=title)
     await state.set_state(PF.prize_weight)
-    await message.answer(f"Вес приза (целое число). Сейчас сумма весов: {total}. Например, 20.")
+    await message.answer("Отправьте шанс приза целым числом, например <code>20</code>. "
+                         + prize_service.total_hint(prizes))
 
 
 @router.message(PF.prize_weight, F.text)
-async def prize_weight(message: Message, state: FSMContext) -> None:
+async def prize_weight(message: Message, db: AsyncSession, state: FSMContext) -> None:
     try:
         weight = int(message.text.strip())
     except ValueError:
@@ -519,28 +526,50 @@ async def prize_weight(message: Message, state: FSMContext) -> None:
     if not 1 <= weight <= 100_000:
         await message.answer("Нужно целое число больше нуля, например 20.")
         return
-    data = await state.update_data(weight=weight)
-    await state.set_state(PF.prize_kind)
-    await message.answer(
-        "Это приз или пустой сектор («повезёт в следующий раз»)?",
-        reply_markup=kb([btn("🎁 Приз с промокодом", "prize_kind", data["club_id"], 0),
-                         btn("😔 Пустой сектор", "prize_kind", data["club_id"], 1)]),
-    )
-
-
-@router.callback_query(PF.prize_kind, Nav.filter(F.action == "prize_kind"))
-async def prize_kind(callback: CallbackQuery, callback_data: Nav, db: AsyncSession, state: FSMContext) -> None:
     data = await state.get_data()
-    club = await get_club(db, data["club_id"])
+    await finish_prize(message, db, state, data["emoji"], data["title"], weight, is_empty=False)
+
+
+async def finish_prize(message: Message, db: AsyncSession, state: FSMContext,
+                       emoji: str | None, title: str, weight: int, is_empty: bool) -> None:
+    club = await get_club(db, (await state.get_data())["club_id"])
     await state.clear()
     try:
-        await prize_service.create(db, club, data["emoji"], data["title"], data["weight"], bool(callback_data.arg))
+        await prize_service.create(db, club, emoji, title, weight, is_empty)
     except PrizeError as e:
-        await callback.answer(str(e), show_alert=True)
+        await message.answer(f"⛔ {html.quote(str(e))}")
         return
     await db.commit()
     text, markup = await prizes_view(db, club)
-    await show(callback, "✅ Приз добавлен.\n\n" + text, markup)
+    await message.answer(("✅ Пустой приз добавлен." if is_empty else "✅ Приз добавлен.") + "\n\n" + text,
+                         reply_markup=markup)
+
+
+@router.callback_query(Nav.filter(F.action == "prize_empty"))
+async def prize_empty(callback: CallbackQuery, callback_data: Nav, db: AsyncSession, state: FSMContext) -> None:
+    """Пустой приз: нужен только шанс, название — по желанию."""
+    club = await get_club(db, callback_data.club_id)
+    prizes = await clubs.active_prizes(db, club)
+    await state.set_state(PF.prize_empty)
+    await state.set_data({"club_id": club.id})
+    await show(callback, f"😔 {prize_service.EMPTY_ASK}\n{prize_service.total_hint(prizes)}",
+               kb([btn("🎁 Добавить приз с промокодом", "prize_add", club.id)],
+                  [btn("⬅️ К призам", "prizes", club.id)]))
+
+
+@router.message(PF.prize_empty, F.text)
+async def prize_empty_value(message: Message, db: AsyncSession, state: FSMContext) -> None:
+    try:
+        emoji, title, weight = prize_service.parse_new_prize(message.text, empty=True)
+    except PrizeError as e:
+        await message.answer(f"⛔ {html.quote(str(e))}")  # остаёмся в режиме ввода
+        return
+    await finish_prize(message, db, state, emoji, title, weight, is_empty=True)
+
+
+@router.callback_query(Nav.filter(F.action == "prize_kind"))
+async def old_prize_kind(callback: CallbackQuery) -> None:
+    await callback.answer("Кнопка устарела. Откройте «🎁 Призы» и добавьте приз заново.", show_alert=True)
 
 
 # --- Суперадмин -----------------------------------------------------------------------------

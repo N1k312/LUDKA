@@ -347,16 +347,16 @@ async def add_start(callback: CallbackQuery, club: Club, db: AsyncSession, state
     await state.update_data(empty=empty)
     with suppress(TelegramAPIError):
         await callback.answer()
-    total = sum(p.weight for p in prizes)
-    hint = (f"Сейчас сумма шансов: {total}" + (f" — до 100 осталось {100 - total}." if total < 100 else ".")
-            if prizes else "Удобно, когда сумма шансов всех призов равна 100.")
+    hint = prize_service.total_hint(prizes)
     if empty:
-        ask = ("Отправьте шанс пустого сектора числом, например <code>30</code>. "
-               "Можно с названием: <code>😔 Повезёт в следующий раз 30</code>.")
+        ask = prize_service.EMPTY_ASK
+        other = button("🎁 Добавить приз с промокодом", ADD)
     else:
+        other = button("😔 Добавить пустой приз", ADD_EMPTY)
         ask = (f"Отправьте приз и шанс одним сообщением, например <code>🎮 1 час игры 20</code>. "
                f"Промокод будет действовать {prize_service.DEFAULT_TTL_DAYS} дней — срок можно поменять в карточке приза.")
-    await callback.message.answer(f"Приз появится во всех играх клуба.\n\n{ask}\n{hint}\n/cancel — отменить.")
+    await callback.message.answer(f"Приз появится во всех играх клуба.\n\n{ask}\n{hint}\n/cancel — отменить.",
+                                  reply_markup=InlineKeyboardMarkup(inline_keyboard=[[other]]))
 
 
 @router.message(PrizeEdit.new_prize, *INPUT)

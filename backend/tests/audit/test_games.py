@@ -403,7 +403,7 @@ async def test_buttons_of_old_messages_open_shared_list(session, telegram, clien
     [edited] = bot.edited()
     assert "общие для всех игр" in edited.text and "Кола" in edited.text and "1 час игры" in edited.text
 
-    [ask] = [m for m in await bot.send(press(f"{OLD_EMPTY}cups")) if "пустого сектора" in m.text]
+    [ask] = [m for m in await bot.send(press(f"{OLD_EMPTY}cups")) if "пустого приза" in m.text]
     assert ask
 
 
