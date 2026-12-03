@@ -21,7 +21,7 @@ SaaS для клубов Казахстана и СНГ: у каждого кл�
 | нагрузки, сколько клубов выдержит сервер | [docs/load-test.md](docs/load-test.md) |
 | что должен уметь продукт | [requirments.md](requirments.md) |
 | что сделано и что дальше | [plan.md](plan.md) |
-| подключения клуба (для людей) | [deploy/connect-club.md](deploy/connect-club.md) |
+| подключения клуба (для людей) | [deploy/connect-club.md](deploy/connect-club.md), простое руководство для клубов — [docs/club-guide.md](docs/club-guide.md) |
 
 В подпапках `backend/`, `miniapp/`, `deploy/` есть свои `CLAUDE.md` с деталями — они подгружаются при работе там.
 
