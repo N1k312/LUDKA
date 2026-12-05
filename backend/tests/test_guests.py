@@ -94,14 +94,28 @@ async def test_repeated_start_does_not_duplicate_guest(session, bot_a):
     assert len(guests) == 1
 
 
-async def test_own_contact_saves_phone_and_asks_consent(session, bot_a):
-    await bot_a.send(message_update("/start"))
+async def test_own_contact_registers_in_one_step(session, bot_a):
+    """Регистрация в один шаг: номер отправлен под сообщением с условиями — это и согласие."""
+    [ask] = await bot_a.send(message_update("/start"))
+    assert "Отправляя номер, вы соглашаетесь с правилами" in ask.text and "/rules" in ask.text
 
-    saved, consent = await bot_a.send(contact_update("77010000000", contact_user_id=GUEST_ID))
+    saved, welcome = await bot_a.send(contact_update("77010000000", contact_user_id=GUEST_ID))
 
     guest = await get_guest(session, bot_a.club_bot.club_id)
-    assert guest.phone == "+77010000000"
+    assert guest.phone == "+77010000000" and guest.consent_at is not None
     assert isinstance(saved.reply_markup, ReplyKeyboardRemove)
+    assert "Добро пожаловать" in welcome.text
+    assert welcome.reply_markup.inline_keyboard[0][0].text == "Играть"
+
+
+async def test_phone_without_consent_still_asks_consent(session, bot_a):
+    """Гость, давший номер до «одного шага», видит правила и «Принимаю»."""
+    await bot_a.send(message_update("/start"))
+    guest = await get_guest(session, bot_a.club_bot.club_id)
+    guest.phone = "+77010000000"
+    await session.flush()
+
+    [consent] = await bot_a.send(message_update("/start"))
     assert "Принимаю" in consent.text and "Крутить можно раз в неделю." in consent.text
     assert consent.reply_markup.inline_keyboard[0][0].callback_data == CONSENT_CALLBACK
 

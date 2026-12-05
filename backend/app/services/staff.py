@@ -86,8 +86,12 @@ def can_edit_prizes(role: Role | None) -> bool:
     return role in (Role.PLATFORM_OWNER, Role.SUPERADMIN)
 
 
-def can_edit_branding(role: Role | None) -> bool:
-    """Оформление своего клуба меняют все сотрудники, включая админов (решение владельца 2026-12-01)."""
+def can_edit_branding(role: Role | None, club: Club | None = None) -> bool:
+    """Оформление своего клуба меняют все сотрудники, включая админов (решение владельца 2026-12-01).
+    В барбершопе админы — мастера: им оформление не нужно (решение владельца 2026-12-05)."""
+    if role == Role.ADMIN and club is not None:
+        from app.services.business import profile_of
+        return profile_of(club).admins_edit_branding
     return role in (Role.PLATFORM_OWNER, Role.SUPERADMIN, Role.ADMIN)
 
 

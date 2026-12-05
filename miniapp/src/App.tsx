@@ -512,52 +512,55 @@ function Registration({ me, onChanged, onShowRules }: { me: Me; onChanged: () =>
     }
   };
 
+  const agreement = (
+    <p className="muted">
+      {phone ? "Принимая правила" : "Отправляя номер"}, вы соглашаетесь с правилами акции и даёте согласие{" "}
+      {wordsOf(me.club.words).dative} «{me.club.name}» на обработку номера телефона и данных Telegram для
+      проведения акции и выдачи призов. Номер видит только «{me.club.name}» — по нему найдут ваш приз.
+    </p>
+  );
+
+  // Один шаг (решение владельца 2026-12-05): «Поделиться номером» — это и согласие с правилами.
+  // Гость, давший номер раньше без согласия, принимает правила отдельной кнопкой.
+  const shareAndAccept = async () => {
+    if (!consent) {
+      setBusy("consent");
+      try {
+        await api.consent();
+      } catch (e) {
+        setHint(e instanceof ApiError ? e.message : "Не получилось, попробуйте ещё раз");
+        setBusy(null);
+        return;
+      }
+    }
+    await sharePhone();
+  };
+
   return (
     <div className="register">
-      <h2>Пара шагов до игр</h2>
+      <h2>Один шаг до игр</h2>
       <p className="muted">Это бесплатно. Призы забираете по промокоду.</p>
 
-      <section className={`step ${consent ? "step-done" : ""}`}>
+      <section className="step">
         <div className="step-head">
-          <span className="step-num">{consent ? <Icon name="check" size={15} /> : "1"}</span>
-          <span className="step-title">Правила акции</span>
+          <span className="step-num">{phone ? <Icon name="check" size={15} /> : "1"}</span>
+          <span className="step-title">{phone ? "Правила акции" : "Номер телефона"}</span>
         </div>
-        {!consent && (
-          <>
-            <p className="muted">
-              Принимая правила, вы даёте согласие {wordsOf(me.club.words).dative} «{me.club.name}» на
-              обработку номера телефона и данных Telegram для проведения акции и выдачи призов.
-            </p>
-            <div className="step-actions">
-              <button className="button" disabled={busy !== null} onClick={accept}>
-                {busy === "consent" ? "Сохраняем…" : "Принимаю правила"}
-              </button>
-              <button className="button button-secondary" onClick={onShowRules}>Читать правила</button>
-            </div>
-          </>
-        )}
-      </section>
-
-      <section className={`step ${phone ? "step-done" : ""}`}>
-        <div className="step-head">
-          <span className="step-num">{phone ? <Icon name="check" size={15} /> : "2"}</span>
-          <span className="step-title">Номер телефона</span>
+        {agreement}
+        <div className="step-actions">
+          {phone ? (
+            <button className="button" disabled={busy !== null} onClick={accept}>
+              {busy === "consent" ? "Сохраняем…" : "Принимаю правила"}
+            </button>
+          ) : canShareContact() ? (
+            <button className="button" disabled={busy !== null} onClick={shareAndAccept}>
+              {busy !== null ? "Ждём номер…" : <><Icon name="phone" size={18} /> Поделиться номером</>}
+            </button>
+          ) : (
+            <button className="button" onClick={() => tg?.close()}>Отправить номер в чате с ботом</button>
+          )}
+          <button className="button button-secondary" onClick={onShowRules}>Читать правила</button>
         </div>
-        {!phone && (
-          <>
-            <p className="muted">По номеру найдут ваш приз. Номер видит только «{me.club.name}».</p>
-            {canShareContact() ? (
-              <button className="button" disabled={busy !== null} onClick={sharePhone}>
-                {busy === "phone" ? "Ждём номер…" : <><Icon name="phone" size={18} /> Поделиться номером</>}
-              </button>
-            ) : (
-              <>
-                <p className="muted">В вашей версии Telegram номер можно отправить только в чате с ботом.</p>
-                <button className="button" onClick={() => tg?.close()}>Вернуться в бот</button>
-              </>
-            )}
-          </>
-        )}
       </section>
 
       {hint && <p className="error-text">{hint}</p>}

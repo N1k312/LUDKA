@@ -34,6 +34,9 @@ class Profile:
     # True — играть можно только после визита: сотрудник начисляет попытку (services/visits.py),
     # лимит по времени не действует. False — игра по таймеру (cooldown_seconds).
     after_visit: bool = False
+    # False — оформление меняют только суперадмин и владелец платформы, обычным админам
+    # (мастерам барбершопа) кнопки «🎨 Оформление» нет.
+    admins_edit_branding: bool = True
 
 
 PROFILES: dict[BusinessType, Profile] = {
@@ -81,7 +84,7 @@ PROFILES: dict[BusinessType, Profile] = {
             ("🏆", "Стрижка бесплатно", 3, False),
             ("😔", "Повезёт в следующий раз", 35, True),
         ),
-        palette="gold", cooldown_seconds=30 * DAY, after_visit=True,
+        palette="gold", cooldown_seconds=30 * DAY, after_visit=True, admins_edit_branding=False,
     ),
 }
 

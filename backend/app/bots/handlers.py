@@ -1,7 +1,10 @@
 """Обработчики сообщений гостя. Клуб (club) и сессия базы (db) передаются из вебхука.
 
-Регистрация гостя перед первой игрой:
-  /start → «Поделиться номером» (только свой контакт) → правила и согласие → «Играть».
+Регистрация гостя перед первой игрой — один шаг (решение владельца 2026-12-05):
+  /start → «Поделиться номером» (только свой контакт; в том же сообщении сказано, что это
+  согласие с правилами и на обработку данных) → «Играть».
+Гостю с номером, но без согласия (зарегистрировался раньше), по-прежнему показываются
+правила и «Принимаю».
 Регистрацию можно пройти и прямо в Mini App (согласие через API, номер — requestContact):
 номер всё равно приходит сюда обычным контактом и проверяется здесь же.
 """
@@ -93,6 +96,15 @@ def consent_note(club: Club) -> str:
     )
 
 
+def share_note(club: Club) -> str:
+    """Согласие одним шагом с номером: гость видит его до нажатия «Поделиться номером»."""
+    return (
+        "Отправляя номер, вы соглашаетесь с правилами акции (команда /rules) и даёте согласие "
+        f"{profile_of(club).dative} {club_title(club)} на обработку номера телефона и данных Telegram "
+        "для проведения акции и выдачи призов."
+    )
+
+
 def consent_text(club: Club) -> str:
     return f"{rules_text(club)}\n\n{consent_note(club)}"
 
@@ -122,7 +134,8 @@ async def continue_registration(message: Message, club: Club, guest: Guest) -> N
             "Здесь можно бесплатно играть в мини-игры и выигрывать "
             f"бонусы {profile.genitive}: {profile.bonuses}.\n\n"
             "Чтобы участвовать, поделитесь номером телефона — кнопка ниже. "
-            "По нему администратор сможет найти ваш приз.",
+            "По нему администратор сможет найти ваш приз.\n\n"
+            f"{share_note(club)}",
             reply_markup=contact_keyboard(),
         )
     elif guest.consent_at is None:
@@ -167,6 +180,9 @@ async def contact(message: Message, club: Club, db: AsyncSession) -> None:
                              reply_markup=contact_keyboard())
         return
 
+    # Номер отправлен кнопкой под сообщением с условиями — это и есть согласие (share_note).
+    await accept_consent(db, guest)
+    await db.commit()
     await message.answer("Спасибо, номер сохранён.", reply_markup=ReplyKeyboardRemove())
     await continue_registration(message, club, guest)
 

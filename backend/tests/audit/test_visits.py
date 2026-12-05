@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from aiogram import methods
 from sqlalchemy import func, select
 
-from app.bots.admin import GUEST_CARD, TODAY_BUTTON, VISIT_NO, VISIT_OK, VISIT_REDEEM
+from app.bots.admin import BRAND_BUTTON, GUEST_CARD, TODAY_BUTTON, VISIT_NO, VISIT_OK, VISIT_REDEEM
 from app.models import ClubStaff, Guest, Play, PlayCredit, PrizeCode, StaffRole
 from app.services import clubs, visits
 from app.services.business import BusinessType
@@ -265,3 +265,55 @@ async def test_scan_redeem_is_staff_only_and_club_bound(session, telegram, clien
     assert "не найден" in telegram.of(methods.AnswerCallbackQuery)[-1].text
     await session.refresh(code)
     assert code.redeemed_at is None
+
+
+# --- Мастерам — без «Оформления»; статистика визитов ------------------------------------------
+
+
+def keyboard_texts(reply) -> list[str]:
+    return [b.text for row in reply.reply_markup.keyboard for b in row]
+
+
+async def test_barber_admins_have_no_branding(session, telegram, client):
+    club, bot = await barbershop(session, telegram, client)
+    session.add(ClubStaff(club_id=club.id, telegram_id=STRANGER, role=StaffRole.OWNER))
+    await session.flush()
+
+    [menu] = await bot.send(message_update("/admin", user_id=ADMIN))
+    assert BRAND_BUTTON not in keyboard_texts(menu) and "Оформление" not in menu.text
+    [reply] = await bot.send(message_update(BRAND_BUTTON, user_id=ADMIN))
+    assert "суперадмин" in reply.text
+    palette = club.branding
+    await bot.send(callback_update("br:pal:neon", user_id=ADMIN))
+    assert "суперадмин" in telegram.of(methods.AnswerCallbackQuery)[-1].text
+    await session.refresh(club)
+    assert club.branding == palette
+
+    [menu] = await bot.send(message_update("/admin", user_id=STRANGER))  # владельцу барбершопа — можно
+    assert BRAND_BUTTON in keyboard_texts(menu)
+
+
+async def test_computer_club_admin_keeps_branding(session, telegram, client):
+    club, club_bot = await club_with_bot(session, "Arena", TOKEN_A)
+    session.add(ClubStaff(club_id=club.id, telegram_id=ADMIN, role=StaffRole.ADMIN))
+    await session.flush()
+    [menu] = await BotClient(client, telegram, club_bot).send(message_update("/admin", user_id=ADMIN))
+    assert BRAND_BUTTON in keyboard_texts(menu)
+
+
+async def test_today_shows_visits_by_staff_and_returning_guests(session, telegram, client):
+    club, bot = await barbershop(session, telegram, client)
+    await register(bot, GUEST, "77010001285")
+    await register(bot, STRANGER, "77010009999")
+    first, second = await guest_of(session, club), await guest_of(session, club, STRANGER)
+    long_ago = datetime.now(UTC) - timedelta(days=20)
+    session.add(PlayCredit(club_id=club.id, guest_id=first.id, granted_by=ADMIN, granted_at=long_ago,
+                           expires_at=long_ago + timedelta(days=14), used_at=long_ago))
+    await session.flush()
+    await scan_and_grant(bot, first)
+    await scan_and_grant(bot, second)
+
+    [today] = await bot.send(message_update(TODAY_BUTTON, user_id=ADMIN))
+    assert "Отмечено визитов: 2" in today.text
+    assert "Визиты по мастерам:" in today.text and "— 2" in today.text
+    assert "визитов 3, гостей 2, из них пришли снова 1 (50%)" in today.text

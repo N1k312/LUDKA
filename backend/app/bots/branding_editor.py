@@ -43,13 +43,13 @@ class BrandEdit(StatesGroup):
 
 
 class CanBrand(BaseFilter):
-    async def __call__(self, event, role: Role) -> bool:
-        return can_edit_branding(role)
+    async def __call__(self, event, role: Role, club: Club) -> bool:
+        return can_edit_branding(role, club)
 
 
 class CannotBrand(BaseFilter):
-    async def __call__(self, event, role: Role) -> bool:
-        return not can_edit_branding(role)
+    async def __call__(self, event, role: Role, club: Club) -> bool:
+        return not can_edit_branding(role, club)
 
 
 router = Router(name="branding-editor")
@@ -87,8 +87,8 @@ def menu_view(club: Club, role: Role) -> tuple[str, InlineKeyboardMarkup]:
 
 
 @router.message(StateFilter(BrandEdit), F.text)
-async def leave_input(message: Message, state: FSMContext, role: Role) -> None:
-    if is_input(message.text) and can_edit_branding(role):
+async def leave_input(message: Message, state: FSMContext, role: Role, club: Club) -> None:
+    if is_input(message.text) and can_edit_branding(role, club):
         raise SkipHandler
     await state.clear()
     if (message.text.split() or [""])[0].split("@")[0] == "/cancel":
@@ -100,12 +100,12 @@ async def leave_input(message: Message, state: FSMContext, role: Role) -> None:
 @router.callback_query(F.data.startswith(PREFIX), CannotBrand())
 async def denied(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
-    await callback.answer("Оформление могут менять только сотрудники клуба", show_alert=True)
+    await callback.answer("Оформление меняет владелец заведения (суперадмин)", show_alert=True)
 
 
 @router.message(F.text == BRAND_BUTTON, CannotBrand())
 async def denied_menu(message: Message) -> None:
-    await message.answer("Оформление доступно сотрудникам клуба.")
+    await message.answer("Оформление меняет владелец заведения (суперадмин). Откройте /admin — там ваши кнопки.")
 
 
 # --- Экраны ----------------------------------------------------------------------------------

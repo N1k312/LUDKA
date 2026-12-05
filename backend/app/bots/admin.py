@@ -118,7 +118,7 @@ def _pick_user(text: str, request_id: int) -> KeyboardButton:
     )
 
 
-def admin_keyboard(bot_id: int, role: Role) -> ReplyKeyboardMarkup:
+def admin_keyboard(bot_id: int, role: Role, club: Club | None = None) -> ReplyKeyboardMarkup:
     """Сканер — первой строкой во всю ширину: это 95% работы у кассы. Код можно и просто отправить текстом."""
     scan_url = f"{get_settings().webapp_url_for(bot_id)}&scan=1"
     rows = [[KeyboardButton(text=SCAN_BUTTON, web_app=WebAppInfo(url=scan_url))],
@@ -130,7 +130,7 @@ def admin_keyboard(bot_id: int, role: Role) -> ReplyKeyboardMarkup:
         manage.append(KeyboardButton(text=STAFF_BUTTON))  # «➕ Добавить админа» — внутри
     if manage:
         rows.append(manage)
-    if can_edit_branding(role):
+    if can_edit_branding(role, club):
         rows.append([KeyboardButton(text=BRAND_BUTTON)])
     if can_assign_superadmin(role):
         rows.append([_pick_user(SUPERADMIN_BUTTON, PICK_SUPERADMIN)])
@@ -218,18 +218,18 @@ async def admin_menu(message: Message, club: Club, role: Role) -> None:
         lines.append("«🎮 Игры и призы» — включить игры, лимиты, призы и шансы.")
     if can_manage_admins(role):
         lines.append("«👥 Сотрудники» — список, добавить и убрать админа.")
-    if can_edit_branding(role):
+    if can_edit_branding(role, club):
         lines.append("«🎨 Оформление» — палитра, логотип и префикс промокодов.")
     if can_assign_superadmin(role):
         lines.append("«👑 Назначить суперадмина» — один на клуб, прежний станет админом.")
-    await message.answer("\n".join(lines), reply_markup=admin_keyboard(message.bot.id, role))
+    await message.answer("\n".join(lines), reply_markup=admin_keyboard(message.bot.id, role, club))
 
 
 @router.message(F.text == ENTER_BUTTON)
-async def ask_code(message: Message, role: Role) -> None:
+async def ask_code(message: Message, club: Club, role: Role) -> None:
     """Кнопка старой клавиатуры: подсказка и сразу новая клавиатура."""
     await message.answer("Отправьте промокод сообщением, например GG-7K3M9Q.",
-                         reply_markup=admin_keyboard(message.bot.id, role))
+                         reply_markup=admin_keyboard(message.bot.id, role, club))
 
 
 async def redeemer_name(db: AsyncSession, club: Club, outcome: Outcome) -> str | None:
@@ -524,11 +524,11 @@ async def redeem(callback: CallbackQuery, club: Club, db: AsyncSession) -> None:
 
 
 @router.callback_query(F.data == NEXT_CALLBACK)
-async def next_code(callback: CallbackQuery, role: Role) -> None:
+async def next_code(callback: CallbackQuery, club: Club, role: Role) -> None:
     await callback.answer()
     await callback.message.answer(
         "Отправьте следующий промокод сообщением или нажмите «📷 Сканировать QR».",
-        reply_markup=admin_keyboard(callback.bot.id, role),
+        reply_markup=admin_keyboard(callback.bot.id, role, club),
     )
 
 
@@ -547,6 +547,15 @@ async def today_summary(message: Message, club: Club, db: AsyncSession) -> None:
     ]
     if after_visit(club):
         lines.insert(2, f"💈 Отмечено визитов: {await visits.visits_today(db, club)}")
+        by_staff = await visits.visits_by_staff(db, club, stats.day_start_utc(club))
+        if by_staff:
+            lines += ["", "Визиты по мастерам:"]
+            for telegram_id, n in by_staff:
+                lines.append(f"• {html.quote(await display_name(db, club, telegram_id))} — {n}")
+        total, guests, returning = await visits.return_stats(db, club)
+        if guests:
+            lines += ["", f"За {visits.RETURN_WINDOW_DAYS} дней: визитов {total}, гостей {guests}, "
+                          f"из них пришли снова {returning} ({round(100 * returning / guests)}%)"]
     if s.redeemed_by:
         lines += ["", "Кто гасил:"]
         for telegram_id, n in s.redeemed_by.most_common():
@@ -598,8 +607,8 @@ async def ask_new_admin(callback: CallbackQuery, role: Role) -> None:
 
 
 @router.message(F.text == CANCEL_BUTTON)
-async def cancel_pick(message: Message, role: Role) -> None:
-    await message.answer("Хорошо, никого не добавляем.", reply_markup=admin_keyboard(message.bot.id, role))
+async def cancel_pick(message: Message, club: Club, role: Role) -> None:
+    await message.answer("Хорошо, никого не добавляем.", reply_markup=admin_keyboard(message.bot.id, role, club))
 
 
 @router.message(F.text == STAFF_BUTTON)
@@ -643,10 +652,10 @@ async def user_picked(message: Message, club: Club, db: AsyncSession, role: Role
             await db.commit()  # сначала база, потом Telegram
             # Ответ возвращает обычную клавиатуру вместо временной «выбрать человека».
             await message.answer(f"🔑 {html.quote(person.title())} — админ клуба {html.quote(club.name)}.",
-                                 reply_markup=admin_keyboard(message.bot.id, role))
+                                 reply_markup=admin_keyboard(message.bot.id, role, club))
             await greet_new_staff(message.bot, club, person.telegram_id, "админ")
     except StaffError as e:
-        await message.answer(f"⛔ {e}", reply_markup=admin_keyboard(message.bot.id, role))
+        await message.answer(f"⛔ {e}", reply_markup=admin_keyboard(message.bot.id, role, club))
 
 
 @router.callback_query(F.data.startswith(REMOVE_PREFIX))

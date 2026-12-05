@@ -73,8 +73,13 @@ async def test_b02_long_rules_fit_into_telegram_message(session, telegram, clien
     club, club_bot = await club_with_bot(session, "Клуб", TOKEN_A, rules="а" * 4000)
     bot = BotClient(client, telegram, club_bot)
     await bot.send(message_update("/start", user_id=GUEST))
+    # Номер есть, согласия нет — так зарегистрированы гости до «регистрации в один шаг»:
+    # им по-прежнему показываются правила целиком и «Принимаю».
+    guest = await session.scalar(select(Guest).where(Guest.club_id == club.id))
+    guest.phone = "+77010000000"
+    await session.flush()
 
-    replies = await bot.send(contact_update("77010000000", contact_user_id=GUEST, user_id=GUEST))
+    replies = await bot.send(message_update("/start", user_id=GUEST))
 
     too_long = [visible_len(m.text) for m in replies if visible_len(m.text) > 4096]
     assert not too_long, f"сообщения длиннее лимита Telegram: {too_long} символов"

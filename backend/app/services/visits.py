@@ -127,3 +127,32 @@ async def visits_today(db: AsyncSession, club: Club) -> int:
         select(func.count()).select_from(PlayCredit)
         .where(PlayCredit.club_id == club.id, PlayCredit.granted_at >= day_start_utc(club))
     )
+
+
+RETURN_WINDOW_DAYS = 60
+
+
+async def visits_by_staff(db: AsyncSession, club: Club, since: datetime) -> list[tuple[int, int]]:
+    """(Telegram id сотрудника, сколько визитов отметил) с момента since, больше — выше."""
+    count = func.count().label("n")
+    rows = await db.execute(
+        select(PlayCredit.granted_by, count)
+        .where(PlayCredit.club_id == club.id, PlayCredit.granted_at >= since)
+        .group_by(PlayCredit.granted_by).order_by(count.desc(), PlayCredit.granted_by)
+    )
+    return [(staff_id, n) for staff_id, n in rows]
+
+
+async def return_stats(db: AsyncSession, club: Club, days: int = RETURN_WINDOW_DAYS) -> tuple[int, int, int]:
+    """За последние days дней: (визитов, гостей с визитом, из них пришли 2 раза и больше)."""
+    since = datetime.now(UTC) - timedelta(days=days)
+    per_guest = (
+        select(PlayCredit.guest_id, func.count().label("n"))
+        .where(PlayCredit.club_id == club.id, PlayCredit.granted_at >= since)
+        .group_by(PlayCredit.guest_id).subquery()
+    )
+    total, guests, returning = (await db.execute(select(
+        func.coalesce(func.sum(per_guest.c.n), 0), func.count(),
+        func.count().filter(per_guest.c.n >= 2),
+    ))).one()
+    return int(total), guests, returning
