@@ -31,6 +31,11 @@ const MOCK_WORDS: Record<string, Words> = {
   barber: { type: "barber", genitive: "барбершопа", dative: "барбершопу", staff: "администратору" },
 };
 const mockWords: Words | undefined = MOCK_WORDS[params.get("kind") ?? ""];
+// Барбершоп — игра после визита; &visit=credit — попытка уже начислена.
+const mockVisit = params.get("kind") === "barber"
+  ? { required: true, has_credit: params.get("visit") === "credit",
+      expires_at: new Date(Date.now() + 14 * 86400e3).toISOString(), qr: "VISIT-1-0123456789abcdef" }
+  : null;
 const LOGO = "data:image/svg+xml," + encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='#111'/>" +
   "<text x='32' y='42' font-size='28' font-family='Arial' font-weight='700' text-anchor='middle' fill='#00d4ff'>CA</text></svg>");
@@ -128,6 +133,7 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
       wheel: { enabled: true, cooldown_seconds: 7 * 24 * 3600, next_spin_at: nextAt },
       branding,
       preview: params.has("preview"),
+      visit: mockVisit,
     };
     return me as T;
   }

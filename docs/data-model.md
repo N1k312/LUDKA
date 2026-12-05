@@ -1,6 +1,6 @@
 # Модель данных
 
-Источник правды — `backend/app/models.py` и миграции в `backend/migrations/versions/`. Этот файл — карта.
+Источник правды — `backend/app/models.py` и миграции в `backend/migrations/versions/`. Этот файл — карта. «Клуб» (`clubs`, `club_id`) здесь и в коде — любое заведение: ПК-клуб, барбершоп или кофейня.
 
 ## Таблицы
 
@@ -13,6 +13,7 @@
 | `games_config` | (club_id, game_type) | game_type `wheel` / `cups` / `case`; enabled. У нового клуба включено только колесо |
 | `prize_options` | id | club_id, title (список один на все игры), emoji, weight ≥ 0, is_empty, ttl_days, position, `image` (файл картинки приза), **active** (удаление = выключение) |
 | `plays` | id | club_id, guest_id, prize_option_id, played_at |
+| `play_credits` | id | попытки за визит (барбершоп): club_id, guest_id (составной FK на гостя), granted_by (telegram_id сотрудника), granted_at, expires_at (+14 дней), used_at, play_id (составной FK на игру). Логика — `services/visits.py` |
 | `prize_codes` | **code** (UNIQUE на платформе) | club_id, guest_id, prize_option_id, play_id, title (копия на момент выдачи), expires_at, redeemed_at, redeemed_by (telegram_id) |
 | `redemption_log` | id | club_id, code (без FK — пишутся и несуществующие), admin_id, action `check`/`redeem`, result |
 | `subscriptions` | club_id | status `trial`/`active`/`past_due` («не оплачено», игры работают)/`canceled` (только старая консольная отмена), trial_ends_at, current_period_end |
@@ -27,6 +28,8 @@
 ## Тип заведения (`clubs.business_type`)
 
 Справочник — `services/business.py::PROFILES`: слова для гостя (родительный «кофейни», дательный «кофейне», предложный «в кофейне», кому показать промокод — «бариста»), перечень бонусов для приветствия и описания бота, пример приза для подсказок, готовый набор призов, палитра и лимит по умолчанию (барбершоп — 30 дней, остальные — 7). Игры, призы и промокоды у всех типов одинаковые. Старые клубы — `club` (миграция `f1b2c3d4e5a6`), неизвестное значение тоже читается как `club`. Mini App получает слова в `/api/me` → `club.words` и `/api/rules` → `words`. Новый тип: значение в `BusinessType`, запись в `PROFILES`, строка в CHECK-ограничении (миграцией).
+
+**Игра после визита** (`Profile.after_visit`, сейчас у барбершопа): лимит по времени не действует, `play` списывает неиспользованную попытку из `play_credits` (иначе ошибка `visit_required`). Попытку начисляет сотрудник: сканирует личный QR гостя `VISIT-<guest_id>-<HMAC>` (подпись от клуба и гостя на `ENCRYPTION_KEY`, QR другого клуба не подходит) или нажимает «💈 Отметить визит» в карточке гостя. Попытки не копятся (одна неиспользованная), визит одному гостю — раз в сутки по времени клуба. Mini App получает `/api/me` → `visit` (`required`, `has_credit`, `expires_at`, `qr`).
 
 ## `clubs.branding` (JSONB)
 

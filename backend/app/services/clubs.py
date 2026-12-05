@@ -16,6 +16,7 @@ from app.models import (
     GameType,
     Guest,
     Play,
+    PlayCredit,
     PrizeCode,
     PrizeOption,
     RedemptionLog,
@@ -248,10 +249,10 @@ async def wipe_game_data(db: AsyncSession, club: Club) -> dict[str, int]:
     """Удаляет гостей, игры, промокоды и журнал проверок ТОЛЬКО этого клуба.
 
     Бот, призы, сотрудники, подписка, оформление и правила остаются.
-    Порядок удаления — от зависимых таблиц к главным (промокоды → игры → гости).
+    Порядок удаления — от зависимых таблиц к главным (промокоды → попытки за визит → игры → гости).
     """
     counts = await game_data_counts(db, club)
-    for model in (RedemptionLog, PrizeCode, Play, Guest):
+    for model in (RedemptionLog, PrizeCode, PlayCredit, Play, Guest):
         await db.execute(delete(model).where(model.club_id == club.id))
     await db.flush()
     return counts

@@ -31,6 +31,9 @@ class Profile:
     starter_prizes: tuple[tuple[str, str, int, bool], ...]  # (эмодзи, название, шанс, пустой)
     palette: str
     cooldown_seconds: int
+    # True — играть можно только после визита: сотрудник начисляет попытку (services/visits.py),
+    # лимит по времени не действует. False — игра по таймеру (cooldown_seconds).
+    after_visit: bool = False
 
 
 PROFILES: dict[BusinessType, Profile] = {
@@ -66,7 +69,8 @@ PROFILES: dict[BusinessType, Profile] = {
     ),
     BusinessType.BARBER: Profile(
         title="Барбершоп", icon="💈",
-        genitive="барбершопа", dative="барбершопу", prepositional="в барбершопе", staff="администратору",
+        genitive="барбершопа", dative="барбершопу", prepositional="в барбершопе",
+        staff="мастеру или администратору",
         bonuses="скидки на стрижку, уход, подарки",
         prize_example="💈 Скидка 20% на стрижку",
         starter_prizes=(
@@ -77,7 +81,7 @@ PROFILES: dict[BusinessType, Profile] = {
             ("🏆", "Стрижка бесплатно", 3, False),
             ("😔", "Повезёт в следующий раз", 35, True),
         ),
-        palette="gold", cooldown_seconds=30 * DAY,
+        palette="gold", cooldown_seconds=30 * DAY, after_visit=True,
     ),
 }
 
@@ -94,6 +98,11 @@ def business_type(value: str | None) -> BusinessType:
 
 def profile_of(club) -> Profile:
     return PROFILES[business_type(club.business_type)]
+
+
+def after_visit(club) -> bool:
+    """Игра только после визита (барбершоп)."""
+    return profile_of(club).after_visit
 
 
 def words(club) -> dict[str, str]:

@@ -28,7 +28,8 @@ from app.models import (
     PrizeOption,
     Subscription,
 )
-from app.services import branding, subscription
+from app.services import branding, subscription, visits
+from app.services.business import after_visit
 from app.services.codes import new_unique_code
 from app.services.guests import is_registered
 
@@ -48,7 +49,7 @@ class SpinError(Exception):
 class SpinResult:
     option: PrizeOption
     code: PrizeCode | None
-    next_spin_at: datetime
+    next_spin_at: datetime | None  # None — режим «после визита»: следующая игра после следующего визита
     # Стаканчики: что было под каждым (выбранный — под индексом choice).
     layout: list[PrizeOption] | None = None
 
@@ -102,7 +103,12 @@ async def last_play_at(db: AsyncSession, guest: Guest) -> datetime | None:
 
 
 async def next_spin_at(db: AsyncSession, guest: Guest, club: Club) -> datetime | None:
-    """Когда можно играть снова (лимит один на все игры); None — можно сейчас."""
+    """Когда можно играть снова (лимит один на все игры); None — можно сейчас.
+
+    В режиме «после визита» лимита по времени нет — всегда None (см. visits).
+    """
+    if after_visit(club):
+        return None
     last = await last_play_at(db, guest)
     if last is None or (club.cooldown_reset_at is not None and last <= club.cooldown_reset_at):
         return None
@@ -138,9 +144,16 @@ async def play(
     if config is None or not config.enabled:
         raise SpinError("game_disabled", "Эта игра сейчас выключена")
 
-    wait_until = await next_spin_at(db, guest, club)
-    if wait_until is not None:
-        raise SpinError("cooldown", "Следующая игра ещё недоступна", next_spin_at=wait_until)
+    credit = None
+    if after_visit(club):
+        # Барбершоп: вместо лимита по времени — попытка за визит.
+        credit = await visits.take(db, guest, now)
+        if credit is None:
+            raise SpinError("visit_required", "Игра откроется после визита: покажите свой QR мастеру")
+    else:
+        wait_until = await next_spin_at(db, guest, club)
+        if wait_until is not None:
+            raise SpinError("cooldown", "Следующая игра ещё недоступна", next_spin_at=wait_until)
 
     options = await prize_options(db, club.id)
     layout = None
@@ -159,6 +172,8 @@ async def play(
     )
     db.add(play_row)
     await db.flush()
+    if credit is not None:
+        credit.play_id = play_row.id
 
     code = None
     if not option.is_empty:
@@ -178,7 +193,7 @@ async def play(
     return SpinResult(
         option=option,
         code=code,
-        next_spin_at=now + timedelta(seconds=club.cooldown_seconds),
+        next_spin_at=None if credit is not None else now + timedelta(seconds=club.cooldown_seconds),
         layout=layout,
     )
 

@@ -78,7 +78,7 @@ export function QrModal({ prize, onClose }: { prize: Pick<Prize, "code" | "title
   );
 }
 
-function QrImage({ value, size }: { value: string; size: number }) {
+export function QrImage({ value, size }: { value: string; size: number }) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     QRCode.toDataURL(value, { margin: 1, width: size * 2, errorCorrectionLevel: "M" }).then(setSrc, () => setSrc(null));

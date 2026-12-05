@@ -51,7 +51,7 @@ from app.services.wheel import GAME_ICONS, GAME_TITLES, GAMES
 from app.services import branding, clubs, subscription
 from app.services import prizes as prize_service
 from app.services.prizes import PrizeError, PrizeNotFound
-from app.services.business import PROFILES, BusinessType, business_type, profile_of
+from app.services.business import PROFILES, BusinessType, after_visit, business_type, profile_of
 from app.services.qr import start_link
 from app.services.staff import Person, Role, StaffError, assign_superadmin, is_platform_owner
 
@@ -123,15 +123,15 @@ def kb(*rows: list[InlineKeyboardButton]) -> InlineKeyboardMarkup:
 
 
 def back(club_id: int) -> InlineKeyboardMarkup:
-    return kb([btn("⬅️ К клубу", "club", club_id)])
+    return kb([btn("⬅️ К заведению", "club", club_id)])
 
 
 MENU_TEXT = (
     "🛠 <b>Бот платформы</b>\n\n"
-    "Здесь подключаются и настраиваются клубы: бот клуба, игры и призы, суперадмин, "
+    "Здесь подключаются и настраиваются заведения: бот заведения, игры и призы, суперадмин, "
     "подписка, правила и QR для кассы. /cancel — отменить ввод."
 )
-MENU_KB = kb([btn("🏢 Клубы", "clubs"), btn("💳 К оплате", "billing")], [btn("➕ Новый клуб", "new")])
+MENU_KB = kb([btn("🏢 Заведения", "clubs"), btn("💳 К оплате", "billing")], [btn("➕ Новое заведение", "new")])
 
 
 def human_seconds(seconds: int) -> str:
@@ -192,7 +192,8 @@ async def card(db: AsyncSession, club: Club) -> tuple[str, InlineKeyboardMarkup]
     on = [f"{GAME_ICONS[g]} {GAME_TITLES[g]}" for g in GAMES if configs[g].enabled]
     game_lines = [
         f"🎮 Игры: {', '.join(on) or 'выключены'}",
-        f"⏱ Лимит: одна игра раз в {human_seconds(club.cooldown_seconds)}",
+        ("💈 Игра — после визита: попытку начисляет сотрудник по QR гостя" if after_visit(club)
+         else f"⏱ Лимит: одна игра раз в {human_seconds(club.cooldown_seconds)}"),
         f"🎁 Призов: {len(prizes)} (сумма весов {total}), общие для всех игр",
     ]
     if total == 0:
@@ -221,7 +222,7 @@ async def card(db: AsyncSession, club: Club) -> tuple[str, InlineKeyboardMarkup]
         [btn("🎮 Игры", "games", c), btn("🎨 Оформление", "brand", c)],
         [btn("▶️ Вернуть доступ", "access_on", c) if disabled else btn("⏸ Отключить доступ", "access_off", c)],
         [btn("🏷 Тип заведения", "kind", c), btn("🧹 Сброс данных", "data", c)],
-        [btn("⬅️ Клубы", "clubs")],
+        [btn("⬅️ Заведения", "clubs")],
     )
     return "\n".join(lines), keyboard
 
@@ -264,7 +265,7 @@ class ClubMissing(BaseFilter):
 @router.callback_query(ClubMissing())
 async def club_missing(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
-    await callback.answer("Клуб не найден — откройте список клубов заново", show_alert=True)
+    await callback.answer("Заведение не найдено — откройте список заведений заново", show_alert=True)
 
 
 # --- Меню и список клубов ---------------------------------------------------------------
@@ -301,9 +302,9 @@ async def club_list(callback: CallbackQuery, db: AsyncSession, state: FSMContext
     buttons = [[btn(f"{access_mark(c, s)} {profile_of(c).icon} {c.name} · {'@' + b.username if b else 'без бота'}",
                     "club", c.id)]
                for c, b, s in rows]
-    buttons.append([btn("➕ Новый клуб", "new"), btn("⬅️ Меню", "menu")])
-    text = ("🏢 <b>Клубы</b>\n\n🟢 оплачено · ⏳ скоро к оплате · ⚠️ не оплачено · ⏸ доступ отключён"
-            if rows else "Клубов пока нет — создайте первый.")
+    buttons.append([btn("➕ Новое заведение", "new"), btn("⬅️ Меню", "menu")])
+    text = ("🏢 <b>Заведения</b>\n\n🟢 оплачено · ⏳ скоро к оплате · ⚠️ не оплачено · ⏸ доступ отключён"
+            if rows else "Заведений пока нет — создайте первое.")
     await show(callback, text, kb(*buttons))
 
 
@@ -312,7 +313,7 @@ async def open_club(callback: CallbackQuery, callback_data: Nav, db: AsyncSessio
     await state.clear()
     club = await get_club(db, callback_data.club_id)
     if club is None:
-        await callback.answer("Клуб не найден", show_alert=True)
+        await callback.answer("Заведение не найдено", show_alert=True)
         return
     await show_card(callback, db, club)
 
@@ -323,7 +324,7 @@ async def open_club(callback: CallbackQuery, callback_data: Nav, db: AsyncSessio
 @router.callback_query(Nav.filter(F.action == "new"))
 async def new_club(callback: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(PF.new_club_name)
-    await show(callback, "Как называется клуб? Отправьте название сообщением.", kb([btn("⬅️ Меню", "menu")]))
+    await show(callback, "Как называется заведение? Отправьте название сообщением.", kb([btn("⬅️ Меню", "menu")]))
 
 
 @router.message(PF.new_club_name, F.text)
@@ -343,7 +344,7 @@ async def new_club_name(message: Message, db: AsyncSession, state: FSMContext) -
 def kind_keyboard(action: str, club_id: int = 0, current: BusinessType | None = None) -> InlineKeyboardMarkup:
     rows = [[btn(f"{'✓ ' if kind == current else ''}{PROFILES[kind].icon} {PROFILES[kind].title}",
                  action, club_id, i)] for i, kind in enumerate(KINDS)]
-    rows.append([btn("⬅️ К клубу", "club", club_id) if club_id else btn("⬅️ Меню", "menu")])
+    rows.append([btn("⬅️ К заведению", "club", club_id) if club_id else btn("⬅️ Меню", "menu")])
     return kb(*rows)
 
 
@@ -356,7 +357,7 @@ async def new_club_kind(callback: CallbackQuery, callback_data: Nav, db: AsyncSe
     name = (await state.get_data()).get("name") if await state.get_state() == PF.new_club_kind else None
     kind = kind_from(callback_data.arg)
     if name is None or kind is None:
-        await callback.answer("Кнопка устарела — начните заново: «➕ Новый клуб»", show_alert=True)
+        await callback.answer("Кнопка устарела — начните заново: «➕ Новое заведение»", show_alert=True)
         return
     club = await clubs.create_club(db, name, kind=kind, starter_prizes=True)
     await db.commit()
@@ -422,8 +423,8 @@ async def bot_menu(callback: CallbackQuery, callback_data: Nav, db: AsyncSession
                 "Чтобы обновить токен этого же бота (например, после «Revoke» в @BotFather), "
                 "отправьте новый токен. Сообщение с токеном я сразу удалю.")
     else:
-        text = ("🤖 <b>Подключение бота клуба</b>\n\n"
-                "1. Владелец клуба открывает @BotFather → /newbot, имя — название клуба.\n"
+        text = ("🤖 <b>Подключение бота заведения</b>\n\n"
+                "1. Владелец заведения открывает @BotFather → /newbot, имя — название заведения.\n"
                 "2. Пришлите сюда токен вида <code>123456789:AA…</code>.\n\n"
                 "Сообщение с токеном я сразу удалю, токен хранится только в зашифрованном виде.")
     await show(callback, text, back(club.id))
@@ -464,7 +465,7 @@ def game_by_index(index: int) -> GameType | None:
 async def prizes_view(db: AsyncSession, club: Club) -> tuple[str, InlineKeyboardMarkup]:
     prizes = await clubs.active_prizes(db, club)
     total = sum(p.weight for p in prizes) or 1
-    lines = [f"🎁 <b>Призы</b> · {html.quote(club.name)}", "Общие для всех игр клуба.", ""]
+    lines = [f"🎁 <b>Призы</b> · {html.quote(club.name)}", "Общие для всех игр заведения.", ""]
     lines += [f"{prize_service.RARITY_MARKS[prize_service.rarity(p, prizes)]} {p.emoji or '🎁'} "
               f"{html.quote(p.title)}{' (пустой)' if p.is_empty else ''} — "
               f"вес {p.weight}, ≈{p.weight / total:.0%}" for p in prizes] or ["Призов пока нет."]
@@ -475,7 +476,7 @@ async def prizes_view(db: AsyncSession, club: Club) -> tuple[str, InlineKeyboard
     if prizes and not any(p.is_empty for p in prizes):
         lines += ["", "ℹ️ Пустого приза нет: каждая игра даёт выигрыш."]
     rows.append([btn("➕ Добавить приз", "prize_add", club.id), btn("😔 Пустой приз", "prize_empty", club.id)])
-    rows.append([btn("⬅️ К клубу", "club", club.id)])
+    rows.append([btn("⬅️ К заведению", "club", club.id)])
     return "\n".join(lines), kb(*rows)
 
 
@@ -659,9 +660,9 @@ async def super_menu(callback: CallbackQuery, callback_data: Nav, db: AsyncSessi
     await state.update_data(club_id=club.id)
     await callback.answer()
     await callback.message.answer(
-        f"👑 Суперадмин клуба «{html.quote(club.name)}»: {html.quote(current)}.\n\n"
+        f"👑 Суперадмин заведения «{html.quote(club.name)}»: {html.quote(current)}.\n\n"
         "Нажмите кнопку внизу и выберите человека из контактов. Прежний суперадмин станет админом. "
-        "Суперадмин сам добавляет админов в боте клуба через /admin.",
+        "Суперадмин сам добавляет админов в боте заведения через /admin.",
         reply_markup=ReplyKeyboardMarkup(
             keyboard=[[KeyboardButton(text="👑 Выбрать суперадмина", request_users=KeyboardButtonRequestUsers(
                 request_id=PICK_SUPERADMIN, user_is_bot=False, max_quantity=1,
@@ -689,10 +690,10 @@ async def super_picked(message: Message, db: AsyncSession, state: FSMContext) ->
         await greet_new_staff(registry.get(club_bot), club, person.telegram_id, "суперадмин")
         note = f"\nЕсли он уже писал @{club_bot.username}, ему пришло уведомление и /admin в меню."
     else:
-        note = "\nБот клуба ещё не подключён — уведомление не отправлено. /admin заработает после подключения бота."
+        note = "\nБот заведения ещё не подключён — уведомление не отправлено. /admin заработает после подключения бота."
     if previous is not None:
         note += "\nПрежний суперадмин теперь админ."
-    await message.answer(f"✅ {html.quote(person.title())} — суперадмин клуба.{note}",
+    await message.answer(f"✅ {html.quote(person.title())} — суперадмин заведения.{note}",
                          reply_markup=ReplyKeyboardRemove())
     await show_card(message, db, club)
 
@@ -713,11 +714,11 @@ async def sub_menu(callback: CallbackQuery, callback_data: Nav, db: AsyncSession
         lines += ["", "Последние оплаты:"] + [
             f"{clubs.local(p.paid_at, club)} — {p.amount} {p.currency} {html.quote(p.comment or '')}"
             for p in payments]
-    lines += ["", "Подписка продлевается сама: если клуб не заплатил, игры продолжают работать, "
-              "пока вы не отключите доступ в карточке клуба."]
+    lines += ["", "Подписка продлевается сама: если заведение не заплатило, игры продолжают работать, "
+              "пока вы не отключите доступ в карточке заведения."]
     await show(callback, "\n".join(lines), kb(
         [btn(f"+{d} дней", "sub_add", club.id, d) for d in EXTEND_DAYS],
-        [btn("⬅️ К клубу", "club", club.id)],
+        [btn("⬅️ К заведению", "club", club.id)],
     ))
 
 
@@ -757,11 +758,11 @@ async def pay_amount(message: Message, db: AsyncSession, state: FSMContext) -> N
 # «sub_cancel», «sub_cancel_yes» — кнопки старых экранов «Отменить подписку»: теперь это отключение доступа.
 
 ACCESS_OFF_TEXT = (
-    "⏸ Доступ к играм клуба приостановлен владельцем платформы.\n\n"
+    "⏸ Доступ к играм заведения приостановлен владельцем платформы.\n\n"
     "Гости пока не могут играть. Уже выданные промокоды можно погасить как обычно. "
     "По вопросам оплаты свяжитесь с владельцем платформы."
 )
-ACCESS_ON_TEXT = "▶️ Доступ клуба восстановлен — игры снова работают."
+ACCESS_ON_TEXT = "▶️ Доступ заведения восстановлен — игры снова работают."
 
 
 @router.callback_query(Nav.filter(F.action.in_({"access_off", "sub_cancel"})))
@@ -769,11 +770,11 @@ async def access_off_ask(callback: CallbackQuery, callback_data: Nav, db: AsyncS
     club = await get_club(db, callback_data.club_id)
     c = club.id
     await show(callback,
-               f"⏸ Отключить доступ клуба «{html.quote(club.name)}»?\n\n"
+               f"⏸ Отключить доступ заведения «{html.quote(club.name)}»?\n\n"
                "• Гости не смогут играть — в Mini App будет «Акция временно недоступна».\n"
                "• Уже выданные промокоды админ сможет погасить.\n"
                "• Бот, гости, призы, сотрудники и история сохранятся.\n"
-               "• Суперадмин клуба получит сообщение.\n\n"
+               "• Суперадмин заведения получит сообщение.\n\n"
                "Вернуть доступ можно в любой момент кнопкой «▶️ Вернуть доступ».",
                kb([btn("⏸ Да, отключить", "access_off_yes", c), btn("Нет", "club", c)]))
 
@@ -819,7 +820,7 @@ async def billing(callback: CallbackQuery, db: AsyncSession, state: FSMContext) 
         lines.append(f"{mark} {html.quote(club.name)} — {status}")
         buttons.append([btn(f"{mark} {club.name}"[:60], "club", club.id)])
     if not buttons:
-        lines.append("Все клубы оплачены, ближайшие 3 дня платежей нет. 🎉")
+        lines.append("Все заведения оплачены, ближайшие 3 дня платежей нет. 🎉")
     lines += ["", "⏳ — срок оплаты в ближайшие 3 дня, ⚠️ — не оплачено (игры работают), ⏸ — доступ отключён. "
               f"Обновлено {now.astimezone(ZoneInfo('Asia/Almaty')):%d.%m %H:%M}."]
     buttons.append([btn("⬅️ Меню", "menu")])
@@ -859,7 +860,7 @@ async def qr(callback: CallbackQuery, callback_data: Nav, db: AsyncSession) -> N
     club = await get_club(db, callback_data.club_id)
     club_bot = await db.scalar(select(ClubBot).where(ClubBot.club_id == club.id))
     if club_bot is None:
-        await callback.answer("Сначала подключите бота клуба", show_alert=True)
+        await callback.answer("Сначала подключите бота заведения", show_alert=True)
         return
     link = start_link(club_bot.username)
     buffer = io.BytesIO()
@@ -867,7 +868,7 @@ async def qr(callback: CallbackQuery, callback_data: Nav, db: AsyncSession) -> N
     await callback.answer()
     await callback.message.answer_document(
         BufferedInputFile(buffer.getvalue(), filename=f"qr-{club_bot.username}.png"),
-        caption=f"🔲 QR для кассы клуба «{html.quote(club.name)}»\n{link}\n\n"
+        caption=f"🔲 QR для кассы заведения «{html.quote(club.name)}»\n{link}\n\n"
                 "Файлом, чтобы не потерять качество при печати.",
     )
 
@@ -886,13 +887,16 @@ async def games_view(db: AsyncSession, club: Club) -> tuple[str, InlineKeyboardM
         lines.append(f"{GAME_ICONS[game]} {GAME_TITLES[game]}: {'✅ включена' if enabled else '⛔ выключена'}")
         rows.append([btn(f"{GAME_ICONS[game]} {GAME_TITLES[game]}: {'выключить' if enabled else 'включить'}",
                          "game_on", club.id, k)])
-    lines += ["", f"🎁 Призов: {count} — общие для всех игр",
-              f"⏱ Лимит: одна игра раз в {human_seconds(club.cooldown_seconds)}",
-              "", "Гость выбирает любую игру, после неё остальные ждут вместе с ней."]
     rows.append([btn(f"🎁 Призы ({count})", "prizes", club.id)])
-    rows.append([btn(f"{'✓ ' if club.cooldown_seconds == s else ''}{label}", "cooldown", club.id, s)
-                 for s, label in COOLDOWNS])
-    rows.append([btn("⬅️ К клубу", "club", club.id)])
+    if after_visit(club):
+        lines += ["", f"🎁 Призов: {count} — общие для всех игр", "💈 Игра — после визита: попытку начисляет сотрудник по QR гостя."]
+    else:
+        lines += ["", f"🎁 Призов: {count} — общие для всех игр",
+                  f"⏱ Лимит: одна игра раз в {human_seconds(club.cooldown_seconds)}",
+                  "", "Гость выбирает любую игру, после неё остальные ждут вместе с ней."]
+        rows.append([btn(f"{'✓ ' if club.cooldown_seconds == s else ''}{label}", "cooldown", club.id, s)
+                     for s, label in COOLDOWNS])
+    rows.append([btn("⬅️ К заведению", "club", club.id)])
     return "\n".join(lines), kb(*rows)
 
 
@@ -949,14 +953,14 @@ PALETTE_KEYS = list(branding.PALETTES)
 
 def brand_view(club: Club) -> tuple[str, InlineKeyboardMarkup]:
     lines = [f"🎨 <b>Оформление</b> · {html.quote(club.name)}", "", *branding.summary(club), "",
-             "То же могут менять сотрудники клуба в своём боте. Свой фон, цвета и картинки игр — "
-             "в боте клуба: /admin → «🎨 Оформление» → «✨ Своё оформление». "
+             "То же могут менять сотрудники заведения в своём боте. Свой фон, цвета и картинки игр — "
+             "в боте заведения: /admin → «🎨 Оформление» → «✨ Своё оформление». "
              "Гости увидят изменения при следующем открытии Mini App."]
     c = club.id
     return "\n".join(lines), kb(
         [btn("🎨 Палитра", "brand_palettes", c), btn("🖼 Логотип", "brand_image", c)],
         [btn("🏷 Префикс кодов", "brand_prefix", c), btn("↩️ Сбросить", "brand_reset", c)],
-        [btn("⬅️ К клубу", "club", c)],
+        [btn("⬅️ К заведению", "club", c)],
     )
 
 
@@ -1075,18 +1079,18 @@ async def data_menu(callback: CallbackQuery, callback_data: Nav, db: AsyncSessio
         f"🧹 <b>Сброс данных</b> · {html.quote(club.name)}\n\n"
         f"Гостей: {n['guests']} · игр: {n['plays']} · промокодов: {n['codes']} "
         f"(активных: {n['active_codes']}) · записей журнала: {n['log']}\n\n"
-        "⏱ <b>Сбросить ожидание всем</b> — все гости клуба смогут сыграть сразу. "
+        "⏱ <b>Сбросить ожидание всем</b> — все гости заведения смогут сыграть сразу. "
         "Гости, игры и промокоды остаются.\n\n"
         "👤 <b>Сбросить регистрацию гостя</b> — снимает номер и согласие одного человека, "
         "его игры и промокоды остаются. Удобно для проверки регистрации.\n\n"
         "🗑 <b>Очистить игровые данные</b> — удаляет всех гостей, игры, промокоды и журнал проверок "
-        "этого клуба. Бот, призы, сотрудники, подписка, оформление и правила остаются."
+        "этого заведения. Бот, призы, сотрудники, подписка, оформление и правила остаются."
     )
     await show(callback, text, kb(
         [btn("⏱ Сбросить ожидание всем", "wait_reset", club.id)],
         [btn("👤 Сбросить регистрацию гостя", "reset_guest", club.id)],
         [btn("🗑 Очистить игровые данные", "wipe", club.id)],
-        [btn("⬅️ К клубу", "club", club.id)],
+        [btn("⬅️ К заведению", "club", club.id)],
     ))
 
 
@@ -1110,9 +1114,9 @@ async def wait_reset_yes(callback: CallbackQuery, callback_data: Nav, db: AsyncS
     club = await get_club(db, callback_data.club_id)
     waiting = await clubs.reset_cooldowns(db, club)
     await db.commit()  # сначала база, потом Telegram
-    await show(callback, f"✅ Ожидание сброшено у гостей: {waiting}. Все гости клуба «{html.quote(club.name)}» "
+    await show(callback, f"✅ Ожидание сброшено у гостей: {waiting}. Все гости заведения «{html.quote(club.name)}» "
                          "могут играть. Открытый Mini App покажет это после повторного открытия.",
-               kb([btn("⬅️ Сброс данных", "data", club.id), btn("К клубу", "club", club.id)]))
+               kb([btn("⬅️ Сброс данных", "data", club.id), btn("К заведению", "club", club.id)]))
 
 
 @router.callback_query(Nav.filter(F.action == "reset_guest"))
@@ -1122,7 +1126,7 @@ async def reset_guest_menu(callback: CallbackQuery, callback_data: Nav, db: Asyn
     await state.update_data(club_id=club.id)
     await callback.answer()
     await callback.message.answer(
-        f"👤 Чью регистрацию в клубе «{html.quote(club.name)}» сбросить? "
+        f"👤 Чью регистрацию в заведении «{html.quote(club.name)}» сбросить? "
         "Нажмите кнопку внизу и выберите человека — можно и себя.",
         reply_markup=ReplyKeyboardMarkup(
             keyboard=[[KeyboardButton(text="👤 Выбрать гостя", request_users=KeyboardButtonRequestUsers(
@@ -1142,7 +1146,7 @@ async def reset_guest_picked(message: Message, db: AsyncSession, state: FSMConte
         text = (f"✅ Регистрация {html.quote(user.first_name or str(user.user_id))} сброшена: "
                 "при следующем входе он снова поделится номером и примет правила. Игры и промокоды сохранены.")
     else:
-        text = f"Этот человек ещё не гость клуба «{html.quote(club.name)}» — сбрасывать нечего."
+        text = f"Этот человек ещё не гость заведения «{html.quote(club.name)}» — сбрасывать нечего."
     await message.answer(text, reply_markup=ReplyKeyboardRemove())
     await show_card(message, db, club)
 
@@ -1161,7 +1165,7 @@ async def wipe_menu(callback: CallbackQuery, callback_data: Nav, db: AsyncSessio
         f"Будет удалено: гостей — {n['guests']}, игр — {n['plays']}, промокодов — {n['codes']}, "
         f"записей журнала — {n['log']}.{warning}\n\n"
         "Это <b>нельзя отменить</b> из бота — восстановить можно только из ежедневного бэкапа.\n\n"
-        f"Чтобы подтвердить, отправьте название клуба: <code>{html.quote(club.name)}</code>",
+        f"Чтобы подтвердить, отправьте название заведения: <code>{html.quote(club.name)}</code>",
         back(club.id),
     )
 
@@ -1176,7 +1180,7 @@ async def wipe_confirm(message: Message, db: AsyncSession, state: FSMContext) ->
         return
     n = await clubs.wipe_game_data(db, club)
     await message.answer(
-        f"✅ Игровые данные клуба «{html.quote(club.name)}» очищены: гостей — {n['guests']}, "
+        f"✅ Игровые данные заведения «{html.quote(club.name)}» очищены: гостей — {n['guests']}, "
         f"игр — {n['plays']}, промокодов — {n['codes']}, записей журнала — {n['log']}."
     )
     await show_card(message, db, club)

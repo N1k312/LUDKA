@@ -122,6 +122,7 @@ async def test_change_type_keeps_prizes_and_updates_bot_description(session, pbo
     described = pbot.telegram.of(methods.SetMyDescription)
     assert described and "барбершопа" in described[-1].description
     assert "Барбершоп" in pbot.texts()[-1]  # карточка с новым типом
+    assert "после визита" in pbot.texts()[-1] and "Лимит" not in pbot.texts()[-1]
 
 
 async def test_change_type_rejects_bad_value(session, pbot):

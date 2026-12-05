@@ -33,7 +33,9 @@ from app.bots.notify import local_datetime
 from app.bots.setup import reset_commands, set_staff_commands
 from app.config import get_settings
 from app.models import Club, ClubStaff, ClubStatus, RedemptionResult, StaffRole
-from app.services import guest_list, stats
+from app.bots.handlers import play_keyboard
+from app.services import guest_list, stats, visits
+from app.services.business import after_visit
 from app.services.guests import is_registered
 from app.services.redemption import FAILED_WINDOW, Outcome, check_code, normalize_code, redeem_code
 from app.services.wheel import GAME_ICONS
@@ -71,6 +73,9 @@ ADD_ADMIN_CALLBACK = "staff:add"
 GUESTS_PAGE = "g:list:"
 GUEST_CARD = "g:card:"
 GUEST_FIND = "g:find"
+# Визит гостя (барбершоп): v:ok:<guest_id> — начислить попытку, v:no — отмена.
+VISIT_OK = "v:ok:"
+VISIT_NO = "v:no"
 
 
 class GuestSearch(StatesGroup):
@@ -298,7 +303,8 @@ def card_text(club: Club, c: guest_list.GuestCard) -> str:
         f"Правила приняты: {local_datetime(g.consent_at, club) if g.consent_at else '—'}",
         "",
         f"Игр: {c.row.spins}" + (f" · последняя: {local_datetime(c.row.last_play, club)}" if c.row.last_play else ""),
-        f"Можно играть: {next_play}",
+        (f"Попытка за визит: {'есть, до ' + local_datetime(c.credit.expires_at, club) if c.credit else 'нет'}"
+         if after_visit(club) else f"Можно играть: {next_play}"),
         f"Призы: активных {c.row.active_codes} · получено {c.redeemed} · истекло {c.expired}",
     ]
     if c.recent_codes:
@@ -344,9 +350,10 @@ async def guest_card(callback: CallbackQuery, club: Club, db: AsyncSession) -> N
     if c is None:  # гость другого клуба или уже удалён — одинаковый ответ
         await callback.answer("Гость не найден", show_alert=True)
         return
-    back = InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="⬅️ К списку", callback_data=f"{GUESTS_PAGE}{page_number}")]])
-    await edit_or_answer(callback, card_text(club, c), back)
+    rows = [[InlineKeyboardButton(text="⬅️ К списку", callback_data=f"{GUESTS_PAGE}{page_number}")]]
+    if after_visit(club) and is_registered(c.row.guest) and c.credit is None:
+        rows.insert(0, [InlineKeyboardButton(text="💈 Отметить визит", callback_data=f"{VISIT_OK}{guest_id}")])
+    await edit_or_answer(callback, card_text(club, c), InlineKeyboardMarkup(inline_keyboard=rows))
 
 
 @router.callback_query(F.data == GUEST_FIND)
@@ -371,7 +378,82 @@ async def guest_search(message: Message, club: Club, db: AsyncSession, state: FS
 
 @router.message(F.web_app_data)
 async def scanned(message: Message, club: Club, db: AsyncSession) -> None:
-    await _check_and_reply(message, club, db, message.web_app_data.data)
+    data = message.web_app_data.data
+    if visits.is_token(data):
+        await ask_visit(message, club, db, data)
+        return
+    await _check_and_reply(message, club, db, data)
+
+
+# --- Визит гостя (барбершоп) ----------------------------------------------------------------
+
+
+def guest_label(guest) -> str:
+    name = html.quote(guest.first_name or (f"@{guest.username}" if guest.username else "Гость"))
+    return f"{name} ({guest_list.masked_phone(guest)})"
+
+
+async def ask_visit(message: Message, club: Club, db: AsyncSession, token: str) -> None:
+    """Отсканирован личный QR гостя — спрашиваем, начислить ли попытку."""
+    if not after_visit(club):
+        await message.answer("Это QR гостя, а не промокод. Попытки за визит есть только у барбершопов.")
+        return
+    guest_id = visits.guest_id_from_token(club, token)
+    guest = await visits.find_guest(db, club, guest_id) if guest_id else None
+    if guest is None:  # чужой клуб, подделка или удалённый гость — одинаковый ответ
+        await message.answer("❌ QR гостя не распознан. Попросите гостя открыть «Играть» в боте этого барбершопа.")
+        return
+    await message.answer(
+        f"💈 Визит: {guest_label(guest)}\n\nНачислить гостю попытку сыграть?",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="✅ Начислить", callback_data=f"{VISIT_OK}{guest.id}"),
+            InlineKeyboardButton(text="Отмена", callback_data=VISIT_NO),
+        ]]),
+    )
+
+
+@router.callback_query(F.data == VISIT_NO)
+async def visit_cancel(callback: CallbackQuery) -> None:
+    with suppress(TelegramAPIError):
+        await callback.message.edit_text("Визит не отмечен.")
+    with suppress(TelegramAPIError):
+        await callback.answer()
+
+
+@router.callback_query(F.data.startswith(VISIT_OK))
+async def visit_grant(callback: CallbackQuery, club: Club, db: AsyncSession) -> None:
+    raw = callback.data.removeprefix(VISIT_OK)
+    if not after_visit(club) or not raw.isdigit():
+        await callback.answer("Попытки за визит есть только у барбершопов", show_alert=True)
+        return
+    try:
+        guest, credit = await visits.grant(db, club, int(raw), callback.from_user.id)
+    except visits.VisitError as e:
+        await callback.answer(str(e), show_alert=True)
+        return
+    # Сначала сохраняем попытку, потом говорим с Telegram: сбой ответа её не отменит.
+    await db.commit()
+    with suppress(TelegramAPIError):
+        await callback.message.edit_text(
+            f"✅ Визит отмечен: {guest_label(guest)}\n"
+            f"Попытка действует до {local_datetime(credit.expires_at, club)}. Гостю отправлено сообщение.")
+    with suppress(TelegramAPIError):
+        await callback.answer("Попытка начислена")
+    await notify_guest_credit(callback.bot, guest, club, credit)
+
+
+async def notify_guest_credit(bot: Bot, guest, club: Club, credit) -> None:
+    """Гостю — без эмодзи. Гость мог заблокировать бота — попытка от этого не пропадает."""
+    try:
+        await bot.send_message(
+            guest.telegram_id,
+            f"Спасибо за визит в {html.quote(club.name)}!\n\n"
+            f"Вам доступна игра — нажмите «Играть». Попытка действует до "
+            f"{local_datetime(credit.expires_at, club)}.",
+            reply_markup=play_keyboard(bot.id),
+        )
+    except Exception:
+        pass
 
 
 @router.message(F.text.func(lambda t: normalize_code(t) is not None))
@@ -418,6 +500,8 @@ async def today_summary(message: Message, club: Club, db: AsyncSession) -> None:
         f"✅ Погашено: {s.redeemed}",
         f"🙋 Новых гостей: {s.new_guests}",
     ]
+    if after_visit(club):
+        lines.insert(2, f"💈 Отмечено визитов: {await visits.visits_today(db, club)}")
     if s.redeemed_by:
         lines += ["", "Кто гасил:"]
         for telegram_id, n in s.redeemed_by.most_common():

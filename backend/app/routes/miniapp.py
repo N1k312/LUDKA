@@ -27,7 +27,7 @@ from app.crypto import decrypt
 from app.db import get_session
 from app.models import MAX_BIGINT, BotStatus, Club, ClubBot, GameType, Guest, PrizeCode, PrizeOption
 from app.services.codes import code_status
-from app.services import branding, business, clubs, custom_branding
+from app.services import branding, business, clubs, custom_branding, visits
 from app.services.guests import accept_consent, get_or_create_guest, is_registered
 from app.services.prizes import image_url, rarity
 from app.services.staff import can_customize_branding, role_in_club
@@ -128,6 +128,7 @@ async def me(ctx: Context, db: Db, x_preview: Annotated[str | None, Header()] = 
     config = await wheel_config(db, ctx.club.id)
     wait_until = await next_spin_at(db, ctx.guest, ctx.club) if registered else None
     games = await games_json(db, ctx, registered, preview)
+    visit = await visit_json(db, ctx, registered)
     await db.commit()  # game_configs мог дописать недостающие настройки
     return {
         "games": games,
@@ -147,7 +148,19 @@ async def me(ctx: Context, db: Db, x_preview: Annotated[str | None, Header()] = 
         },
         "branding": {**branding.resolved(ctx.club), "custom": custom_branding.resolved(ctx.club, preview)},
         "preview": preview,
+        "visit": visit,
     }
+
+
+async def visit_json(db: AsyncSession, ctx: MiniAppContext, registered: bool) -> dict | None:
+    """Режим «после визита» (барбершоп): есть ли попытка и личный QR гостя. None — игра по таймеру."""
+    if not business.after_visit(ctx.club):
+        return None
+    if not registered:
+        return {"required": True, "has_credit": False, "expires_at": None, "qr": None}
+    credit = await visits.active_credit(db, ctx.guest)
+    return {"required": True, "has_credit": credit is not None,
+            "expires_at": credit.expires_at if credit else None, "qr": visits.guest_token(ctx.guest)}
 
 
 @router.post("/consent")

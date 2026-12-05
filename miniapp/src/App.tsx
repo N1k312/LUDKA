@@ -20,7 +20,7 @@ import { CaseGame, type CaseHandle } from "./CaseGame";
 import { Confetti } from "./Confetti";
 import { Cups } from "./Cups";
 import { formatCountdown, formatDate, formatWaitShort } from "./format";
-import { PrizeList, QrModal } from "./Prizes";
+import { PrizeList, QrImage, QrModal } from "./Prizes";
 import { GameArt, Icon, Picture, type IconName } from "./Icon";
 import { GAME_META, RARITY_LABEL, rarityOf } from "./rarity";
 import { setSoundEnabled, soundEnabled, unlock as unlockSound } from "./sound";
@@ -165,17 +165,23 @@ function Lobby({ me, onOpen }: { me: Me; onOpen: (game: GameType) => void }) {
     );
   }
   if (games.length === 0) return <Notice icon="tool" title="Игры сейчас выключены" />;
+  const locked = visitLocked(me);
 
   return (
     <>
       <div className="hero">
         <h2>Привет, {me.guest.first_name}!</h2>
         <p className="muted">
-          {games.length > 1
-            ? "Выбирайте любую игру — попытка одна на все."
-            : `Играйте и выигрывайте призы ${wordsOf(me.club.words).genitive}.`}
+          {me.visit?.has_credit && me.visit.expires_at
+            ? `У вас есть попытка за визит — до ${formatDate(me.visit.expires_at, me.club.timezone)}. Выбирайте игру.`
+            : locked
+              ? `Каждый визит — новая попытка выиграть приз ${wordsOf(me.club.words).genitive}.`
+              : games.length > 1
+              ? "Выбирайте любую игру — попытка одна на все."
+              : `Играйте и выигрывайте призы ${wordsOf(me.club.words).genitive}.`}
         </p>
       </div>
+      {locked && me.visit?.qr && <VisitCard me={me} qr={me.visit.qr} />}
       <div className="games">
         {games.map((g) => {
           const meta = GAME_META[g.type];
@@ -196,7 +202,9 @@ function Lobby({ me, onOpen }: { me: Me; onOpen: (game: GameType) => void }) {
                 <span className="game-title">{g.title}</span>
                 <span className="game-sub">{meta.sub}</span>
               </span>
-              {wait > 0 ? (
+              {locked ? (
+                <span className="pill pill-wait">После визита</span>
+              ) : wait > 0 ? (
                 <span className="pill pill-wait"><Icon name="clock" size={13} /> {formatWaitShort(wait)}</span>
               ) : (
                 <span className="pill pill-ready">Играть</span>
@@ -211,6 +219,22 @@ function Lobby({ me, onOpen }: { me: Me; onOpen: (game: GameType) => void }) {
         <span className="rarity-common">обычный</span>
       </div>
     </>
+  );
+}
+
+/** Режим «после визита» (барбершоп) и попытки нет — играть нельзя, показываем QR гостя. */
+function visitLocked(me: Me): boolean {
+  return !!me.visit?.required && !me.visit.has_credit;
+}
+
+function VisitCard({ me, qr }: { me: Me; qr: string }) {
+  const w = wordsOf(me.club.words);
+  return (
+    <section className="visit-card">
+      <div className="visit-title">Игра откроется после визита</div>
+      <p className="visit-text">Покажите этот QR {w.staff} — вам начислят попытку, и можно будет сыграть.</p>
+      <QrImage value={qr} size={200} />
+    </section>
   );
 }
 
@@ -250,7 +274,8 @@ function GameScreen({
 
   const waitMs = nextAt ? new Date(nextAt).getTime() - now : 0;
   const ready = me.available && game.enabled && (prizes?.length ?? 0) > 0;
-  const canPlay = ready && !busy && !result && waitMs <= 0 && !me.preview;
+  const locked = visitLocked(me);
+  const canPlay = ready && !busy && !result && waitMs <= 0 && !me.preview && !locked;
 
   /** Ход на сервере. null — отказ: лимит или ошибка (сообщение уже показано). */
   const request = async (choice?: number): Promise<SpinResult | null> => {
@@ -264,6 +289,9 @@ function GameScreen({
       const err = e instanceof ApiError ? e : null;
       if (err?.code === "cooldown" && err.nextSpinAt) {
         setNextAt(err.nextSpinAt);
+        onChanged();
+      } else if (err?.code === "visit_required") {
+        setPlayError(err.message);
         onChanged();
       } else setPlayError(err?.message ?? "Что-то пошло не так, попробуйте позже");
       haptic.notify("error");
@@ -352,6 +380,7 @@ function GameScreen({
       )}
 
       {me.preview && <p className="muted game-hint">Это предпросмотр оформления: играть здесь нельзя.</p>}
+      {locked && !result && !me.preview && me.visit?.qr && <VisitCard me={me} qr={me.visit.qr} />}
       {waitMs > 0 && !busy && !me.preview ? (
         <div className="cooldown">
           <div className="cooldown-label">Следующая игра через</div>

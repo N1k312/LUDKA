@@ -273,7 +273,7 @@ def test_b14_callback_data_fits_telegram_limit():
                        "prize_d", "limit_set", "sub_add", "games", "game_on", "game_cd", "cooldown",
                        "access_off", "access_off_yes", "access_on", "billing", "new_kind", "kind", "kind_set")]
     worst += [REDEEM_PREFIX + "GG-ZZZZZZ", f"staff:rm:{biggest}"]
-    worst += [f"pz:{kind}:{biggest}" for kind in "ctwdoyix"] + ["pz:list", "pz:add", "pz:empty", "pz:g", "pz:cd:604800", "staff:add"]
+    worst += [f"pz:{kind}:{biggest}" for kind in "ctwdoyix"] + ["pz:list", "pz:add", "pz:empty", "pz:g", "pz:cd:604800", "staff:add", f"v:ok:{biggest}", "v:no"]
     worst += [f"pz:{p}:{g}" for p in ("l", "a", "e", "on") for g in ("wheel", "cups", "case")]
     worst += [f"br:pal:{key}" for key in branding.PALETTES] + ["br:menu", "br:pals", "br:prefix", "br:logo", "br:reset_yes", "br:all_yes"]
     worst += [f"cu:{a}:{k}" for a in ("img", "del", "color", "font") for k in (*custom_branding.IMAGES, "background", "unbounded")]

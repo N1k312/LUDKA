@@ -265,6 +265,34 @@ class Play(Base):
     )
 
 
+class PlayCredit(Base):
+    """Попытка за визит (барбершоп): сотрудник отметил визит — гость может сыграть один раз.
+
+    Неиспользованная попытка у гостя одна; она сгорает в expires_at. Использованная
+    ссылается на игру (play_id).
+    """
+
+    __tablename__ = "play_credits"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["club_id", "guest_id"], ["guests.club_id", "guests.id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(["club_id", "play_id"], ["plays.club_id", "plays.id"]),
+        Index("ix_play_credits_guest", "club_id", "guest_id", "granted_at"),
+        Index("ix_play_credits_club_time", "club_id", "granted_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    club_id: Mapped[int] = mapped_column(BigInteger, club_fk())
+    guest_id: Mapped[int] = mapped_column(BigInteger)
+    # Telegram id сотрудника, отметившего визит.
+    granted_by: Mapped[int] = mapped_column(BigInteger)
+    granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    play_id: Mapped[int | None] = mapped_column(BigInteger)
+
+
 # --- Промокоды ------------------------------------------------------------
 
 

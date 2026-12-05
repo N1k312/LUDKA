@@ -1072,3 +1072,30 @@ h2 {
     transition: none;
   }
 }
+
+/* --- Игра после визита (барбершоп): личный QR гостя --- */
+.visit-card {
+  margin: 0 0 16px;
+  padding: 16px;
+  border-radius: 20px;
+  background: #ffffff;
+  color: #14161c;
+  text-align: center;
+}
+
+.visit-title {
+  font-weight: 700;
+  font-size: 17px;
+}
+
+.visit-text {
+  margin: 6px 0 12px;
+  color: #5b6475;
+  font-size: 14px;
+}
+
+.visit-card .qr {
+  width: min(200px, 60vw);
+  height: auto;
+  padding: 0;
+}

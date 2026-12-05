@@ -57,6 +57,15 @@ export function wordsOf(words?: Words): Words {
   return words ?? CLUB_WORDS;
 }
 
+/** Игра после визита (барбершоп). null/нет — игра по таймеру. */
+export interface Visit {
+  required: boolean;
+  has_credit: boolean;
+  expires_at: string | null;
+  /** Содержимое личного QR гостя; null — гость ещё не зарегистрирован. */
+  qr: string | null;
+}
+
 export interface Me {
   club: { name: string; timezone: string; words?: Words };
   guest: { first_name: string; registered: boolean; has_phone: boolean; has_consent: boolean };
@@ -66,6 +75,7 @@ export interface Me {
   branding: Branding;
   /** Предпросмотр черновика оформления: играть нельзя. */
   preview?: boolean;
+  visit?: Visit | null;
 }
 
 export interface Sector {
@@ -83,7 +93,8 @@ export interface SpinResult {
   /** Стаканчики: что было под каждым (выбранный — под индексом выбора). */
   layout: Sector[] | null;
   code: { code: string; expires_at: string } | null;
-  next_spin_at: string;
+  /** null — режим «после визита»: следующая игра после следующего визита. */
+  next_spin_at: string | null;
 }
 
 export type PrizeStatus = "active" | "redeemed" | "expired";

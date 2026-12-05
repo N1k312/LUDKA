@@ -7,6 +7,8 @@ import { haptic, tg } from "./telegram";
 
 // Промокод клуба: префикс из 2–4 букв (GG, CA, …) и 6 символов.
 const CODE = /^\s*(?:[A-Z]{2,4}[\s-]?)?[A-Z0-9]{6}\s*$/i;
+// Личный QR гостя барбершопа — отметить визит (проверяет бот).
+const VISIT = /^\s*VISIT-\d{1,19}-[0-9a-f]{16}\s*$/i;
 // Сканер открывается автоматически один раз (StrictMode в dev вызывает эффект дважды).
 let autoOpened = false;
 
@@ -19,10 +21,10 @@ export function Scanner() {
     if (!tg || !supported) return;
     setClosed(false);
     setHint(null);
-    tg.showScanQrPopup({ text: "Наведите камеру на QR-код промокода" }, (text) => {
-      if (!CODE.test(text)) {
+    tg.showScanQrPopup({ text: "Наведите камеру на QR промокода или гостя" }, (text) => {
+      if (!CODE.test(text) && !VISIT.test(text)) {
         haptic.notify("error");
-        setHint("Это не QR промокода. Попробуйте ещё раз.");
+        setHint("Это не QR промокода или гостя. Попробуйте ещё раз.");
         return true;
       }
       haptic.notify("success");
@@ -48,7 +50,7 @@ export function Scanner() {
     <div className="screen">
       <div className="notice">
         <div className="notice-emoji">📷</div>
-        <h2>Сканер промокодов</h2>
+        <h2>Сканер QR</h2>
         {!supported ? (
           <p>Сканер доступен только в мобильном Telegram. Отправьте промокод боту сообщением.</p>
         ) : (

@@ -9,10 +9,12 @@ from datetime import UTC, datetime
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Club, Guest, Play, PrizeCode
+from app.models import Club, Guest, Play, PlayCredit, PrizeCode
 from app.services import clubs
 from app.services.codes import CodeStatus, code_status
 from app.services.guests import is_registered
+from app.services import visits
+from app.services.business import after_visit
 from app.services.wheel import next_spin_at
 
 PAGE_SIZE = 8
@@ -36,6 +38,8 @@ class GuestCard:
     games_on: bool = False  # включена хотя бы одна игра
     next_play: datetime | None = None  # когда можно играть снова; None — сейчас
     recent_codes: list[tuple[PrizeCode, CodeStatus]] = field(default_factory=list)
+    # Режим «после визита»: неиспользованная попытка гостя (None — нет).
+    credit: PlayCredit | None = None
 
 
 def status(guest: Guest) -> tuple[str, str]:
@@ -136,4 +140,5 @@ async def card(db: AsyncSession, club: Club, guest_id: int) -> GuestCard | None:
         games_on=games_on,
         next_play=await next_spin_at(db, row.guest, club),
         recent_codes=list(zip(codes, statuses))[:5],
+        credit=await visits.active_credit(db, row.guest, now) if after_visit(club) else None,
     )
