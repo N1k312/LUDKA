@@ -23,26 +23,51 @@ from app.models import (
     Subscription,
     SubscriptionStatus,
 )
-from app.services import subscription
+from app.services import branding, subscription
+from app.services.business import DEFAULT_TYPE, PROFILES, BusinessType
 
 DEFAULT_COOLDOWN_SECONDS = 7 * 24 * 3600
 DEFAULT_TIMEZONE = "Asia/Almaty"
 
 
-async def create_club(db: AsyncSession, name: str, timezone: str = DEFAULT_TIMEZONE) -> Club:
-    """Клуб с пробным периодом и тремя играми (одна игра раз в 7 дней), без призов.
+async def create_club(
+    db: AsyncSession,
+    name: str,
+    timezone: str = DEFAULT_TIMEZONE,
+    kind: BusinessType = DEFAULT_TYPE,
+    starter_prizes: bool = False,
+) -> Club:
+    """Клуб с пробным периодом и тремя играми, лимит — по типу заведения (у клуба 7 дней).
 
     Колесо включено, стаканчики и кейс выключены: клуб включает их, когда добавит призы.
+    starter_prizes — сразу положить готовый набор призов типа (пульт), его можно поменять.
+    У не-компьютерных заведений сразу своя палитра; у клуба оформление по умолчанию, как раньше.
     """
     ZoneInfo(timezone)  # неверный часовой пояс — ошибка сразу, а не при показе дат
-    club = Club(name=name.strip(), timezone=timezone, cooldown_seconds=DEFAULT_COOLDOWN_SECONDS)
+    profile = PROFILES[kind]
+    club = Club(name=name.strip(), timezone=timezone, business_type=kind,
+                cooldown_seconds=profile.cooldown_seconds)
+    if kind != DEFAULT_TYPE:
+        branding.set_palette(club, profile.palette)
     db.add(club)
     await db.flush()
     db.add(subscription.new_trial(club.id))
     for game in GameType:
         db.add(GameConfig(club_id=club.id, game_type=game, enabled=game == GameType.WHEEL))
     await db.flush()
+    if starter_prizes:
+        for emoji, title, weight, empty in profile.starter_prizes:
+            await add_prize(db, club, title, weight, emoji=emoji, is_empty=empty)
     return club
+
+
+async def set_business_type(db: AsyncSession, club: Club, kind: BusinessType) -> bool:
+    """Меняет только слова и подсказки; призы, лимит и оформление клуба остаются. False — тип тот же."""
+    if club.business_type == kind:
+        return False
+    club.business_type = kind
+    await db.flush()
+    return True
 
 
 async def set_access(db: AsyncSession, club: Club, enabled: bool) -> bool:

@@ -1,9 +1,9 @@
 // Мок бэкенда для разработки интерфейса в обычном браузере: /app/?mock
 // Варианты: ?mock=unregistered, ?mock=unavailable, ?mock=cooldown, ?mock=slow (медленная загрузка),
-// ?mock=offline (нет связи). Оформление клуба: &brand=neon|sunset|ocean|forest|gold (+ &logo); своё оформление: &custom, &custom=color, &font=russo|play|unbounded; &preview.
+// ?mock=offline (нет связи). Оформление клуба: &brand=neon|sunset|ocean|forest|gold (+ &logo); своё оформление: &custom, &custom=color, &font=russo|play|unbounded; &preview; тип заведения: &kind=coffee|barber.
 // В production-сборку не попадает (isMock ложен вне `npm run dev`).
 
-import type { Branding, CustomBranding, Game, GameType, Me, Prize, Sector, SpinResult } from "./api";
+import type { Branding, CustomBranding, Game, GameType, Me, Prize, Sector, SpinResult, Words } from "./api";
 import { ApiError } from "./api";
 
 const params = new URLSearchParams(window.location.search);
@@ -25,6 +25,12 @@ const PALETTES: Record<string, Omit<Branding, "palette" | "code_prefix" | "logo_
           wheel: ["#c9a227", "#2b2b2b", "#e0b84c", "#3d3d3d", "#a8841a", "#575757"] },
 };
 const brandKey = params.get("brand") ?? "";
+// &kind=coffee|barber — слова типа заведения («Игры кофейни»).
+const MOCK_WORDS: Record<string, Words> = {
+  coffee: { type: "coffee", genitive: "кофейни", dative: "кофейне", staff: "бариста" },
+  barber: { type: "barber", genitive: "барбершопа", dative: "барбершопу", staff: "администратору" },
+};
+const mockWords: Words | undefined = MOCK_WORDS[params.get("kind") ?? ""];
 const LOGO = "data:image/svg+xml," + encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='#111'/>" +
   "<text x='32' y='42' font-size='28' font-family='Arial' font-weight='700' text-anchor='middle' fill='#00d4ff'>CA</text></svg>");
@@ -113,7 +119,7 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
 
   if (key === "GET /me") {
     const me: Me = {
-      club: { name: brandKey ? "Cyber Arena" : "Тестовый клуб", timezone: "Asia/Almaty" },
+      club: { name: brandKey ? "Cyber Arena" : "Тестовый клуб", timezone: "Asia/Almaty", words: mockWords },
       guest: { first_name: "Никита", registered: hasConsent && hasPhone, has_phone: hasPhone, has_consent: hasConsent },
       available: variant !== "unavailable",
       games: (["wheel", "cups", "case"] as GameType[]).map((type): Game => ({
@@ -136,6 +142,7 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
   if (key === "GET /rules") {
     return {
       club: "Тестовый клуб",
+      words: mockWords,
       rules:
         "1. Играть можно один раз в 7 дней — в любую игру на выбор.\n2. Приз выдаётся по промокоду у администратора клуба.\n" +
         "3. Промокод действует 14 дней с момента выигрыша.\n4. Призы не обмениваются на деньги.",

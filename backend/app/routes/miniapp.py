@@ -27,7 +27,7 @@ from app.crypto import decrypt
 from app.db import get_session
 from app.models import MAX_BIGINT, BotStatus, Club, ClubBot, GameType, Guest, PrizeCode, PrizeOption
 from app.services.codes import code_status
-from app.services import branding, clubs, custom_branding
+from app.services import branding, business, clubs, custom_branding
 from app.services.guests import accept_consent, get_or_create_guest, is_registered
 from app.services.prizes import image_url, rarity
 from app.services.staff import can_customize_branding, role_in_club
@@ -131,7 +131,7 @@ async def me(ctx: Context, db: Db, x_preview: Annotated[str | None, Header()] = 
     await db.commit()  # game_configs мог дописать недостающие настройки
     return {
         "games": games,
-        "club": {"name": ctx.club.name, "timezone": ctx.club.timezone},
+        "club": {"name": ctx.club.name, "timezone": ctx.club.timezone, "words": business.words(ctx.club)},
         "guest": {
             "first_name": ctx.user.first_name,
             "registered": registered,
@@ -262,4 +262,4 @@ async def prizes(ctx: Context, db: Db) -> dict:
 
 @router.get("/rules")
 async def rules(ctx: Context) -> dict:
-    return {"club": ctx.club.name, "rules": ctx.club.rules_text}
+    return {"club": ctx.club.name, "rules": ctx.club.rules_text, "words": business.words(ctx.club)}

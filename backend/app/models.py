@@ -30,6 +30,8 @@ from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from app.services.business import BusinessType
+
 NAMING_CONVENTION = {
     "ix": "ix_%(column_0_label)s",
     "uq": "uq_%(table_name)s_%(column_0_N_name)s",
@@ -123,6 +125,10 @@ class Club(Base):
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Almaty")
     status: Mapped[ClubStatus] = mapped_column(
         str_enum(ClubStatus, "club_status"), default=ClubStatus.ACTIVE
+    )
+    # Тип заведения: слова для гостя, примеры призов (app/services/business.py).
+    business_type: Mapped[BusinessType] = mapped_column(
+        str_enum(BusinessType, "business_type"), default=BusinessType.COMPUTER_CLUB, server_default="club"
     )
     # Правила акции, которые гость видит в Mini App.
     rules_text: Mapped[str | None] = mapped_column(Text)

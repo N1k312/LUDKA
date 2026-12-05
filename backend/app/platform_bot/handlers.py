@@ -36,7 +36,7 @@ from app.bots.admin import greet_new_staff
 from app.bots.images import read_image
 from app.bots.notify import notify_club_owner
 from app.bots.registry import registry
-from app.bots.setup import BotSetupError, connect_bot
+from app.bots.setup import BotSetupError, connect_bot, describe_bot
 from app.models import (
     Club,
     ClubBot,
@@ -51,12 +51,15 @@ from app.services.wheel import GAME_ICONS, GAME_TITLES, GAMES
 from app.services import branding, clubs, subscription
 from app.services import prizes as prize_service
 from app.services.prizes import PrizeError, PrizeNotFound
+from app.services.business import PROFILES, BusinessType, business_type, profile_of
 from app.services.qr import start_link
 from app.services.staff import Person, Role, StaffError, assign_superadmin, is_platform_owner
 
 PICK_SUPERADMIN = 10
 PICK_RESET_GUEST = 11
-COOLDOWNS = [(60, "1 минута (тест)"), (24 * 3600, "1 день"), (7 * 24 * 3600, "7 дней")]
+COOLDOWNS = [(60, "1 минута (тест)"), (24 * 3600, "1 день"), (7 * 24 * 3600, "7 дней"),
+             (30 * 24 * 3600, "30 дней")]
+KINDS = list(BusinessType)
 EXTEND_DAYS = [30, 90, 365]
 # Правила и текст согласия должны поместиться в одно сообщение Telegram (4096 символов).
 RULES_MAX_LENGTH = 3500
@@ -70,6 +73,7 @@ class Nav(CallbackData, prefix="p"):
 
 class PF(StatesGroup):
     new_club_name = State()
+    new_club_kind = State()
     bot_token = State()
     prize_title = State()
     prize_weight = State()
@@ -197,6 +201,7 @@ async def card(db: AsyncSession, club: Club) -> tuple[str, InlineKeyboardMarkup]
         warnings.append("ℹ️ Нет пустого сектора: каждая игра даёт приз")
     lines = [
         f"🏢 <b>{html.quote(club.name)}</b> · id {club.id}",
+        f"{profile_of(club).icon} Тип: {profile_of(club).title}",
         "",
         f"🔌 Доступ: {'⏸ отключён' if disabled else '✅ включён'}",
         f"🤖 Бот: {'@' + s['bot'].username if s['bot'] else 'не подключён'}",
@@ -215,7 +220,8 @@ async def card(db: AsyncSession, club: Club) -> tuple[str, InlineKeyboardMarkup]
         [btn("📜 Правила", "rules", c), btn("🔲 QR для кассы", "qr", c)],
         [btn("🎮 Игры", "games", c), btn("🎨 Оформление", "brand", c)],
         [btn("▶️ Вернуть доступ", "access_on", c) if disabled else btn("⏸ Отключить доступ", "access_off", c)],
-        [btn("🧹 Сброс данных", "data", c), btn("⬅️ Клубы", "clubs")],
+        [btn("🏷 Тип заведения", "kind", c), btn("🧹 Сброс данных", "data", c)],
+        [btn("⬅️ Клубы", "clubs")],
     )
     return "\n".join(lines), keyboard
 
@@ -292,7 +298,8 @@ async def club_list(callback: CallbackQuery, db: AsyncSession, state: FSMContext
         .outerjoin(Subscription, Subscription.club_id == Club.id)
         .order_by(Club.id)
     )).all()
-    buttons = [[btn(f"{access_mark(c, s)} {c.name} · {'@' + b.username if b else 'без бота'}", "club", c.id)]
+    buttons = [[btn(f"{access_mark(c, s)} {profile_of(c).icon} {c.name} · {'@' + b.username if b else 'без бота'}",
+                    "club", c.id)]
                for c, b, s in rows]
     buttons.append([btn("➕ Новый клуб", "new"), btn("⬅️ Меню", "menu")])
     text = ("🏢 <b>Клубы</b>\n\n🟢 оплачено · ⏳ скоро к оплате · ⚠️ не оплачено · ⏸ доступ отключён"
@@ -325,11 +332,80 @@ async def new_club_name(message: Message, db: AsyncSession, state: FSMContext) -
     if not 2 <= len(name) <= 128:
         await message.answer("Название — от 2 до 128 символов. Попробуйте ещё раз.")
         return
-    club = await clubs.create_club(db, name)
+    await state.set_state(PF.new_club_kind)
+    await state.update_data(name=name)
+    await message.answer(f"Какое это заведение — «{html.quote(name)}»?\n\n"
+                         "От типа зависят слова для гостей («администратору кофейни»), примеры и "
+                         "готовый набор призов. Тип можно поменять позже.",
+                         reply_markup=kind_keyboard("new_kind"))
+
+
+def kind_keyboard(action: str, club_id: int = 0, current: BusinessType | None = None) -> InlineKeyboardMarkup:
+    rows = [[btn(f"{'✓ ' if kind == current else ''}{PROFILES[kind].icon} {PROFILES[kind].title}",
+                 action, club_id, i)] for i, kind in enumerate(KINDS)]
+    rows.append([btn("⬅️ К клубу", "club", club_id) if club_id else btn("⬅️ Меню", "menu")])
+    return kb(*rows)
+
+
+def kind_from(arg: int) -> BusinessType | None:
+    return KINDS[arg] if 0 <= arg < len(KINDS) else None
+
+
+@router.callback_query(Nav.filter(F.action == "new_kind"))
+async def new_club_kind(callback: CallbackQuery, callback_data: Nav, db: AsyncSession, state: FSMContext) -> None:
+    name = (await state.get_data()).get("name") if await state.get_state() == PF.new_club_kind else None
+    kind = kind_from(callback_data.arg)
+    if name is None or kind is None:
+        await callback.answer("Кнопка устарела — начните заново: «➕ Новый клуб»", show_alert=True)
+        return
+    club = await clubs.create_club(db, name, kind=kind, starter_prizes=True)
+    await db.commit()
     await state.clear()
-    await message.answer(f"✅ Клуб «{html.quote(club.name)}» создан, пробный период 14 дней.\n"
-                         "Дальше: подключите бота, добавьте призы и назначьте суперадмина.")
-    await show_card(message, db, club)
+    profile = PROFILES[kind]
+    await callback.answer()
+    await callback.message.edit_text(
+        f"✅ {profile.icon} {profile.title} «{html.quote(club.name)}» создан(а), пробный период 14 дней.\n"
+        f"Уже добавлены примерные призы — поменяйте их под заведение в «🎁 Призы».\n"
+        "Дальше: подключите бота и назначьте суперадмина.")
+    await show_card(callback.message, db, club)
+
+
+# --- Тип заведения --------------------------------------------------------------------------
+
+
+@router.callback_query(Nav.filter(F.action == "kind"))
+async def kind_menu(callback: CallbackQuery, callback_data: Nav, db: AsyncSession, state: FSMContext) -> None:
+    await state.clear()
+    club = await get_club(db, callback_data.club_id)
+    await show(callback,
+               f"🏷 <b>Тип заведения</b> · {html.quote(club.name)}\n\n"
+               "Меняет слова для гостей («администратору кофейни»), описание бота и примеры призов. "
+               "Призы, лимит и оформление останутся как есть.",
+               kind_keyboard("kind_set", club.id, business_type(club.business_type)))
+
+
+@router.callback_query(Nav.filter(F.action == "kind_set"))
+async def kind_set(callback: CallbackQuery, callback_data: Nav, db: AsyncSession) -> None:
+    kind = kind_from(callback_data.arg)
+    if kind is None:
+        await callback.answer("Недопустимое значение", show_alert=True)
+        return
+    club = await get_club(db, callback_data.club_id)
+    if await clubs.set_business_type(db, club, kind):
+        await db.commit()  # тип сохранён, даже если Telegram не примет описание бота
+        await refresh_description(db, club)
+    await show_card(callback, db, club)
+
+
+async def refresh_description(db: AsyncSession, club: Club) -> None:
+    """Описание бота клуба в Telegram — под новый тип. Сбой Telegram смену типа не отменяет."""
+    club_bot = await db.scalar(select(ClubBot).where(ClubBot.club_id == club.id))
+    if club_bot is None:
+        return
+    try:
+        await describe_bot(registry.get(club_bot), club)
+    except TelegramAPIError:
+        pass
 
 
 # --- Бот клуба ------------------------------------------------------------------------------
@@ -492,11 +568,11 @@ async def prize_del(callback: CallbackQuery, callback_data: Nav, db: AsyncSessio
 
 
 @router.callback_query(Nav.filter(F.action == "prize_add"))
-async def prize_add(callback: CallbackQuery, callback_data: Nav, state: FSMContext) -> None:
+async def prize_add(callback: CallbackQuery, callback_data: Nav, db: AsyncSession, state: FSMContext) -> None:
     await state.set_state(PF.prize_title)
     await state.update_data(club_id=callback_data.club_id)
     await show(callback, "🎁 Отправьте приз — эмодзи и название, он появится во всех играх. "
-               "Например, <code>🎮 1 час игры</code>.\n\n"
+               f"Например, <code>{html.quote(profile_of(await get_club(db, callback_data.club_id)).prize_example)}</code>.\n\n"
                "Или добавьте пустой приз («повезёт в следующий раз») — для него нужен только шанс.",
                kb([btn("😔 Добавить пустой приз", "prize_empty", callback_data.club_id)],
                   [btn("⬅️ К призам", "prizes", callback_data.club_id)]))

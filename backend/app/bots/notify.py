@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.registry import registry
 from app.models import Club, ClubBot, ClubStaff, PrizeCode, PrizeOption, StaffRole
+from app.services.business import profile_of
 
 logger = logging.getLogger(__name__)
 
@@ -40,11 +41,12 @@ def local_datetime(value: datetime, club: Club) -> str:
 
 def prize_message(club: Club, option: PrizeOption, code: PrizeCode) -> str:
     """Без эмодзи: сообщение гостю должно выглядеть как от клуба, а не как шаблон."""
+    profile = profile_of(club)
     return (
         f"Вы выиграли: {html.bold(html.quote(option.title))}\n\n"
         f"Промокод: {html.code(code.code)}\n"
         f"Действует до {local_date(code.expires_at, club)} включительно.\n\n"
-        f"Покажите промокод администратору клуба {html.quote(club.name)}, чтобы получить приз."
+        f"Покажите промокод {profile.staff} {profile.genitive} {html.quote(club.name)}, чтобы получить приз."
     )
 
 

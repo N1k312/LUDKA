@@ -10,7 +10,7 @@ from decimal import Decimal
 import pytest
 from aiogram import methods
 from pydantic import SecretStr
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from app.bots.admin import PICK_ADMIN, REDEEM_PREFIX, REMOVE_PREFIX
 from app.config import get_settings
@@ -90,7 +90,10 @@ async def test_f01_full_guest_journey(session, telegram, client):
 async def test_f02_platform_onboarding_to_first_redemption(session, telegram, client, pbot):
     await pbot.send(nav("new"))
     await pbot.send(say("Cyber Arena"))
+    await pbot.send(nav("new_kind"))
     club = await session.scalar(select(Club).where(Club.name == "Cyber Arena"))
+    # Готовые призы пульта — убираем: ниже единственный приз, чтобы игра точно дала промокод.
+    await session.execute(delete(PrizeOption).where(PrizeOption.club_id == club.id))
     await pbot.send(nav("bot", club.id))
     await pbot.send(say(TOKEN_A))
     await pbot.send(nav("prize_add", club.id))

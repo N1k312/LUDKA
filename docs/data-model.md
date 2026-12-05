@@ -6,7 +6,7 @@
 
 | Таблица | Ключ | Важное |
 | --- | --- | --- |
-| `clubs` | id | name, timezone (`Asia/Almaty`), **status** (`active` / `disabled` — доступ отключён владельцем платформы), `rules_text`, `branding` (JSONB), **cooldown_seconds** (лимит — один на все игры, по умолчанию 604800), **cooldown_reset_at** (сброс ожидания всем: игры до этого момента в лимит не считаются) |
+| `clubs` | id | name, timezone (`Asia/Almaty`), **business_type** (`club` / `coffee` / `barber` — тип заведения, см. ниже), **status** (`active` / `disabled` — доступ отключён владельцем платформы), `rules_text`, `branding` (JSONB), **cooldown_seconds** (лимит — один на все игры, по умолчанию 604800), **cooldown_reset_at** (сброс ожидания всем: игры до этого момента в лимит не считаются) |
 | `club_bots` | **bot_id** (Telegram id бота) | club_id UNIQUE (один бот на клуб), `token_encrypted` (Fernet), `webhook_secret`, status |
 | `club_staff` | id | club_id, telegram_id, role `owner` (= суперадмин клуба) / `admin`, first_name, username. UNIQUE (club_id, telegram_id); частичный UNIQUE «один owner на клуб» |
 | `guests` | id | club_id, telegram_id, username, first_name, phone (`+цифры`), consent_at. UNIQUE (club_id, telegram_id), (club_id, phone), (club_id, id) |
@@ -23,6 +23,10 @@
 ## Изоляция клубов в самой базе
 
 `plays` и `prize_codes` ссылаются на гостей, призы и игры **составными** внешними ключами `(club_id, id)`. База не даст связать гостя клуба А с призом клуба Б, даже если код ошибётся. Удаление клуба каскадом удаляет его данные.
+
+## Тип заведения (`clubs.business_type`)
+
+Справочник — `services/business.py::PROFILES`: слова для гостя (родительный «кофейни», дательный «кофейне», предложный «в кофейне», кому показать промокод — «бариста»), перечень бонусов для приветствия и описания бота, пример приза для подсказок, готовый набор призов, палитра и лимит по умолчанию (барбершоп — 30 дней, остальные — 7). Игры, призы и промокоды у всех типов одинаковые. Старые клубы — `club` (миграция `f1b2c3d4e5a6`), неизвестное значение тоже читается как `club`. Mini App получает слова в `/api/me` → `club.words` и `/api/rules` → `words`. Новый тип: значение в `BusinessType`, запись в `PROFILES`, строка в CHECK-ограничении (миграцией).
 
 ## `clubs.branding` (JSONB)
 

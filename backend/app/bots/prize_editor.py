@@ -40,6 +40,7 @@ from app.config import get_settings
 from app.models import Club, GameType, PrizeOption
 from app.platform_bot.setup import platform_bot
 from app.services import clubs
+from app.services.business import profile_of
 from app.services import prizes as prize_service
 from app.services.branding import BrandingError
 from app.services.prizes import PrizeError, PrizeNotFound
@@ -57,7 +58,8 @@ OLD_EMPTY = "pz:e:"
 GAMES_VIEW = "pz:g"
 GAME_TOGGLE = "pz:on:"
 GAME_LIMIT = "pz:cd:"
-CLUB_COOLDOWNS = [(24 * 3600, "1 день"), (3 * 24 * 3600, "3 дня"), (7 * 24 * 3600, "7 дней")]
+CLUB_COOLDOWNS = [(24 * 3600, "1 день"), (3 * 24 * 3600, "3 дня"), (7 * 24 * 3600, "7 дней"),
+                  (30 * 24 * 3600, "30 дней")]
 CARD = "pz:c:"
 EDIT_TITLE = "pz:t:"
 EDIT_WEIGHT = "pz:w:"
@@ -427,7 +429,8 @@ async def add_start(callback: CallbackQuery, club: Club, db: AsyncSession, state
         other = button("🎁 Добавить приз с промокодом", ADD)
     else:
         other = button("😔 Добавить пустой приз", ADD_EMPTY)
-        ask = (f"Отправьте приз и шанс одним сообщением, например <code>🎮 1 час игры 20</code>. "
+        sample = html.quote(profile_of(club).prize_example)
+        ask = (f"Отправьте приз и шанс одним сообщением, например <code>{sample} 20</code>. "
                f"Промокод будет действовать {prize_service.DEFAULT_TTL_DAYS} дней — срок можно поменять в карточке приза.")
     await callback.message.answer(f"Приз появится во всех играх клуба.\n\n{ask}\n{hint}\n/cancel — отменить.",
                                   reply_markup=InlineKeyboardMarkup(inline_keyboard=[[other]]))
@@ -437,7 +440,8 @@ async def add_start(callback: CallbackQuery, club: Club, db: AsyncSession, state
 async def add_prize(message: Message, club: Club, db: AsyncSession, state: FSMContext, role: Role) -> None:
     data = await state.get_data()
     try:
-        emoji, title, weight = prize_service.parse_new_prize(message.text, data.get("empty", False))
+        emoji, title, weight = prize_service.parse_new_prize(message.text, data.get("empty", False),
+                                                             profile_of(club).prize_example)
     except PrizeError as e:
         await message.answer(f"⛔ {e}")  # остаёмся в режиме ввода
         return

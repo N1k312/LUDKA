@@ -1,0 +1,103 @@
+"""Тип заведения: компьютерный клуб, кофейня, барбершоп.
+
+Игры, призы, промокоды и оформление у всех типов общие. От типа зависят только слова,
+которые видит гость («администратору кофейни»), примеры и стартовый набор призов,
+палитра и лимит по умолчанию. Новый тип — новая строка в BusinessType и запись в PROFILES.
+"""
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class BusinessType(StrEnum):
+    COMPUTER_CLUB = "club"
+    COFFEE = "coffee"
+    BARBER = "barber"
+
+
+DAY = 24 * 3600
+
+
+@dataclass(frozen=True)
+class Profile:
+    title: str  # «Компьютерный клуб» — в пульте
+    icon: str
+    genitive: str  # «Игры клуба», «администратору кофейни»
+    dative: str  # «согласие кофейне …»
+    prepositional: str  # «аккаунту в барбершопе»
+    staff: str  # кто выдаёт приз, в дательном: «Покажите промокод бариста»
+    bonuses: str  # «бонусы: …» в приветствии и описании бота
+    prize_example: str  # подсказка при добавлении приза
+    starter_prizes: tuple[tuple[str, str, int, bool], ...]  # (эмодзи, название, шанс, пустой)
+    palette: str
+    cooldown_seconds: int
+
+
+PROFILES: dict[BusinessType, Profile] = {
+    BusinessType.COMPUTER_CLUB: Profile(
+        title="Компьютерный клуб", icon="🎮",
+        genitive="клуба", dative="клубу", prepositional="в клубе", staff="администратору",
+        bonuses="часы игры, скидки, напитки",
+        prize_example="🎮 1 час игры",
+        starter_prizes=(
+            ("🎮", "1 час игры", 25, False),
+            ("🥤", "Напиток", 20, False),
+            ("💸", "Скидка 10%", 20, False),
+            ("🎮", "2 часа игры", 8, False),
+            ("🏆", "3 часа игры", 2, False),
+            ("😔", "Повезёт в следующий раз", 25, True),
+        ),
+        palette="classic", cooldown_seconds=7 * DAY,
+    ),
+    BusinessType.COFFEE: Profile(
+        title="Кофейня", icon="☕",
+        genitive="кофейни", dative="кофейне", prepositional="в кофейне", staff="бариста",
+        bonuses="кофе, десерты, скидки",
+        prize_example="☕ Капучино",
+        starter_prizes=(
+            ("💸", "Скидка 10% на заказ", 25, False),
+            ("🍪", "Печенье к кофе", 20, False),
+            ("☕", "Капучино", 12, False),
+            ("🥐", "Круассан", 10, False),
+            ("🎁", "Любой напиток бесплатно", 3, False),
+            ("😔", "Повезёт в следующий раз", 30, True),
+        ),
+        palette="sunset", cooldown_seconds=7 * DAY,
+    ),
+    BusinessType.BARBER: Profile(
+        title="Барбершоп", icon="💈",
+        genitive="барбершопа", dative="барбершопу", prepositional="в барбершопе", staff="администратору",
+        bonuses="скидки на стрижку, уход, подарки",
+        prize_example="💈 Скидка 20% на стрижку",
+        starter_prizes=(
+            ("💸", "Скидка 10% на стрижку", 30, False),
+            ("💈", "Скидка 20% на стрижку", 15, False),
+            ("🧴", "Средство для укладки в подарок", 10, False),
+            ("🧔", "Оформление бороды бесплатно", 7, False),
+            ("🏆", "Стрижка бесплатно", 3, False),
+            ("😔", "Повезёт в следующий раз", 35, True),
+        ),
+        palette="gold", cooldown_seconds=30 * DAY,
+    ),
+}
+
+DEFAULT_TYPE = BusinessType.COMPUTER_CLUB
+
+
+def business_type(value: str | None) -> BusinessType:
+    """Неизвестное или пустое значение — компьютерный клуб (так работали все клубы до типов)."""
+    try:
+        return BusinessType(value)
+    except ValueError:
+        return DEFAULT_TYPE
+
+
+def profile_of(club) -> Profile:
+    return PROFILES[business_type(club.business_type)]
+
+
+def words(club) -> dict[str, str]:
+    """Слова для Mini App: гость видит «Игры кофейни», «бариста»."""
+    p = profile_of(club)
+    return {"type": business_type(club.business_type).value, "genitive": p.genitive,
+            "dative": p.dative, "staff": p.staff}

@@ -43,8 +43,22 @@ export interface Game {
   next_play_at: string | null;
 }
 
+/** Слова типа заведения: «Игры кофейни», «бариста». Нет у сервера старой версии. */
+export interface Words {
+  type: string;
+  genitive: string;
+  dative: string;
+  staff: string;
+}
+
+export const CLUB_WORDS: Words = { type: "club", genitive: "клуба", dative: "клубу", staff: "администратору" };
+
+export function wordsOf(words?: Words): Words {
+  return words ?? CLUB_WORDS;
+}
+
 export interface Me {
-  club: { name: string; timezone: string };
+  club: { name: string; timezone: string; words?: Words };
   guest: { first_name: string; registered: boolean; has_phone: boolean; has_consent: boolean };
   available: boolean;
   games: Game[];
@@ -142,7 +156,7 @@ export const api = {
   play: (game: GameType, choice?: number) =>
     request<SpinResult>("POST", `/play/${game}`, choice === undefined ? undefined : { choice }),
   prizes: () => request<{ prizes: Prize[] }>("GET", "/prizes").then((r) => r.prizes),
-  rules: () => request<{ club: string; rules: string | null }>("GET", "/rules"),
+  rules: () => request<{ club: string; rules: string | null; words?: Words }>("GET", "/rules"),
   consent: () => request<{ registered: boolean }>("POST", "/consent"),
 };
 

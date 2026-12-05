@@ -55,6 +55,7 @@ async def test_b01_platform_token_cannot_become_club_bot(session, pbot):
     await pbot.send(say("/start"))
     await pbot.send(nav("new"))
     await pbot.send(say("Клуб"))
+    await pbot.send(nav("new_kind"))
     club = await session.scalar(select(Club).where(Club.name == "Клуб"))
 
     await pbot.send(nav("bot", club.id))
@@ -270,7 +271,7 @@ def test_b14_callback_data_fits_telegram_limit():
     worst = [Nav(action=a, club_id=biggest, arg=biggest).pack()
              for a in ("sub_cancel_yes", "prize_kind", "prize_empty", "wait_reset_yes", "prize_del", "prize_card", "prize_t", "prize_w",
                        "prize_d", "limit_set", "sub_add", "games", "game_on", "game_cd", "cooldown",
-                       "access_off", "access_off_yes", "access_on", "billing")]
+                       "access_off", "access_off_yes", "access_on", "billing", "new_kind", "kind", "kind_set")]
     worst += [REDEEM_PREFIX + "GG-ZZZZZZ", f"staff:rm:{biggest}"]
     worst += [f"pz:{kind}:{biggest}" for kind in "ctwdoyix"] + ["pz:list", "pz:add", "pz:empty", "pz:g", "pz:cd:604800", "staff:add"]
     worst += [f"pz:{p}:{g}" for p in ("l", "a", "e", "on") for g in ("wheel", "cups", "case")]

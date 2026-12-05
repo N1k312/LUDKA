@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models import Club, Guest
+from app.services.business import profile_of
 from app.services.guests import (
     PhoneTakenError,
     accept_consent,
@@ -77,7 +78,7 @@ def club_title(club: Club) -> str:
 
 
 def rules_text(club: Club) -> str:
-    rules = club.rules_text or "Правила акции уточняйте у администратора клуба."
+    rules = club.rules_text or f"Правила акции уточняйте у администратора {profile_of(club).genitive}."
     return f"<b>Правила акции</b> · {html.quote(club.name)}\n\n{html.quote(rules)}"
 
 
@@ -87,7 +88,7 @@ TELEGRAM_TEXT_LIMIT = 4096
 def consent_note(club: Club) -> str:
     return (
         "Нажимая «Принимаю», вы соглашаетесь с правилами акции и даёте согласие "
-        f"клубу {club_title(club)} на обработку номера телефона и данных Telegram "
+        f"{profile_of(club).dative} {club_title(club)} на обработку номера телефона и данных Telegram "
         "для проведения акции и выдачи призов."
     )
 
@@ -103,8 +104,8 @@ def fits(text: str) -> bool:
 
 def welcome_text(club: Club) -> str:
     body = (
-        "Играйте в бесплатные игры клуба и выигрывайте бонусы. Выигранный приз получите "
-        "у администратора по промокоду — он появится в разделе «Мои призы»."
+        f"Играйте в бесплатные игры {profile_of(club).genitive} и выигрывайте бонусы. Выигранный приз "
+        "получите по промокоду — он появится в разделе «Мои призы»."
     )
     return f"Добро пожаловать в {club_title(club)}!\n\n{body}"
 
@@ -115,10 +116,11 @@ def welcome_text(club: Club) -> str:
 async def continue_registration(message: Message, club: Club, guest: Guest) -> None:
     """Показывает гостю следующий шаг: номер → согласие → игра."""
     if guest.phone is None:
+        profile = profile_of(club)
         await message.answer(
-            f"Привет! Это бот клуба {club_title(club)}.\n\n"
+            f"Привет! Это бот {profile.genitive} {club_title(club)}.\n\n"
             "Здесь можно бесплатно играть в мини-игры и выигрывать "
-            "бонусы клуба: часы игры, скидки, напитки.\n\n"
+            f"бонусы {profile.genitive}: {profile.bonuses}.\n\n"
             "Чтобы участвовать, поделитесь номером телефона — кнопка ниже. "
             "По нему администратор сможет найти ваш приз.",
             reply_markup=contact_keyboard(),
@@ -155,7 +157,7 @@ async def contact(message: Message, club: Club, db: AsyncSession) -> None:
         await set_phone(db, guest, message.contact.phone_number)
     except PhoneTakenError:
         await message.answer(
-            "Этот номер уже привязан к другому аккаунту в клубе. "
+            f"Этот номер уже привязан к другому аккаунту {profile_of(club).prepositional}. "
             "Если это ваш номер, обратитесь к администратору.",
             reply_markup=ReplyKeyboardRemove(),
         )
@@ -204,7 +206,7 @@ async def rules_button(callback: CallbackQuery, club: Club) -> None:
 async def fallback(message: Message, club: Club, db: AsyncSession) -> None:
     guest = await get_or_create_guest(db, club, message.from_user)
     if is_registered(guest):
-        await message.answer("Нажмите «Играть», чтобы открыть игры клуба.",
+        await message.answer(f"Нажмите «Играть», чтобы открыть игры {profile_of(club).genitive}.",
                              reply_markup=play_keyboard(message.bot.id))
     else:
         await continue_registration(message, club, guest)

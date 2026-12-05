@@ -13,6 +13,8 @@ import {
   type Prize,
   type Sector,
   type SpinResult,
+  type Words,
+  wordsOf,
 } from "./api";
 import { CaseGame, type CaseHandle } from "./CaseGame";
 import { Confetti } from "./Confetti";
@@ -99,7 +101,7 @@ export function App() {
         {b.logo_url && <img className="logo" src={b.logo_url} alt="" />}
         <div>
           <div className="club-name">{me.club.name}</div>
-          <div className="header-sub">Игры клуба</div>
+          <div className="header-sub">Игры {wordsOf(me.club.words).genitive}</div>
         </div>
         {isMock && <span className="badge">мок</span>}
         {me.preview && <span className="badge badge-preview">предпросмотр</span>}
@@ -169,7 +171,9 @@ function Lobby({ me, onOpen }: { me: Me; onOpen: (game: GameType) => void }) {
       <div className="hero">
         <h2>Привет, {me.guest.first_name}!</h2>
         <p className="muted">
-          {games.length > 1 ? "Выбирайте любую игру — попытка одна на все." : "Играйте и выигрывайте призы клуба."}
+          {games.length > 1
+            ? "Выбирайте любую игру — попытка одна на все."
+            : `Играйте и выигрывайте призы ${wordsOf(me.club.words).genitive}.`}
         </p>
       </div>
       <div className="games">
@@ -482,7 +486,7 @@ function Registration({ me, onChanged, onShowRules }: { me: Me; onChanged: () =>
   return (
     <div className="register">
       <h2>Пара шагов до игр</h2>
-      <p className="muted">Это бесплатно. Призы забираете у администратора клуба по промокоду.</p>
+      <p className="muted">Это бесплатно. Призы забираете по промокоду.</p>
 
       <section className={`step ${consent ? "step-done" : ""}`}>
         <div className="step-head">
@@ -492,8 +496,8 @@ function Registration({ me, onChanged, onShowRules }: { me: Me; onChanged: () =>
         {!consent && (
           <>
             <p className="muted">
-              Принимая правила, вы соглашаетесь на обработку номера телефона и данных Telegram клубом
-              «{me.club.name}» для проведения акции и выдачи призов.
+              Принимая правила, вы даёте согласие {wordsOf(me.club.words).dative} «{me.club.name}» на
+              обработку номера телефона и данных Telegram для проведения акции и выдачи призов.
             </p>
             <div className="step-actions">
               <button className="button" disabled={busy !== null} onClick={accept}>
@@ -512,7 +516,7 @@ function Registration({ me, onChanged, onShowRules }: { me: Me; onChanged: () =>
         </div>
         {!phone && (
           <>
-            <p className="muted">По номеру администратор найдёт ваш приз. Номер видит только клуб.</p>
+            <p className="muted">По номеру найдут ваш приз. Номер видит только «{me.club.name}».</p>
             {canShareContact() ? (
               <button className="button" disabled={busy !== null} onClick={sharePhone}>
                 {busy === "phone" ? "Ждём номер…" : <><Icon name="phone" size={18} /> Поделиться номером</>}
@@ -555,16 +559,17 @@ function PrizesTab({ timeZone }: { timeZone: string }) {
 }
 
 function RulesTab() {
-  const [rules, setRules] = useState<{ club: string; rules: string | null } | null>(null);
+  const [rules, setRules] = useState<{ club: string; rules: string | null; words?: Words } | null>(null);
   useEffect(() => {
     api.rules().then(setRules, () => setRules({ club: "", rules: null }));
   }, []);
   if (!rules) return <ListSkeleton />;
+  const w = wordsOf(rules.words);
   return (
     <article className="rules">
       <h2>Правила акции</h2>
-      <p className="rules-text">{rules.rules ?? "Правила акции уточняйте у администратора клуба."}</p>
-      <p className="muted">Игра бесплатная. Призы — бонусы клуба, они не обмениваются на деньги.</p>
+      <p className="rules-text">{rules.rules ?? `Правила акции уточняйте у администратора ${w.genitive}.`}</p>
+      <p className="muted">Игра бесплатная. Призы — бонусы {w.genitive}, они не обмениваются на деньги.</p>
     </article>
   );
 }

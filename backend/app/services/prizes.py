@@ -72,20 +72,22 @@ EMPTY_TITLE = "Повезёт в следующий раз"
 EMPTY_EMOJI = "😔"
 
 
-def parse_new_prize(text: str, empty: bool) -> tuple[str | None, str, int]:
-    """«🎮 1 час игры 20» → (эмодзи, название, шанс). Для пустого сектора можно прислать только число."""
+def parse_new_prize(text: str, empty: bool, example: str = "🎮 1 час игры") -> tuple[str | None, str, int]:
+    """«🎮 1 час игры 20» → (эмодзи, название, шанс). Для пустого сектора можно прислать только число.
+
+    example — пример приза для подсказки, по типу заведения (business.Profile.prize_example)."""
     text = text.strip()
     head, _, last = text.rpartition(" ")
     if empty and not head:
         head, last = "", text
     if not last.removesuffix("%").strip().isdigit():
-        example = "😔 Повезёт в следующий раз 30" if empty else "🎮 1 час игры 20"
-        raise PrizeError(f"Добавьте шанс числом в конце, например: {example}")
+        sample = "😔 Повезёт в следующий раз 30" if empty else f"{example} 20"
+        raise PrizeError(f"Добавьте шанс числом в конце, например: {sample}")
     weight = parse_weight(last)
     if not head.strip():
         if empty:
             return EMPTY_EMOJI, EMPTY_TITLE, weight
-        raise PrizeError("Нужно название и шанс, например: 🎮 1 час игры 20")
+        raise PrizeError(f"Нужно название и шанс, например: {example} 20")
     emoji, title = parse_title(head)
     return emoji, title, weight
 

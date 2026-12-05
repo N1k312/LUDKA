@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 from aiogram import methods
 from pydantic import SecretStr
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.config import get_settings
 from app.models import (
@@ -100,10 +100,14 @@ async def test_full_club_onboarding_through_buttons(session, pbot):
     # 1. Новый клуб
     await pbot.send(nav("new"))
     await pbot.send(say("Cyber Arena"))
+    await pbot.send(nav("new_kind"))
     club = await session.scalar(select(Club).where(Club.name == "Cyber Arena"))
     assert club is not None
     assert (await session.get(Subscription, club.id)).status == SubscriptionStatus.TRIAL
     assert await session.get(GameConfig, (club.id, "wheel")) is not None
+    starter = list(await session.scalars(select(PrizeOption).where(PrizeOption.club_id == club.id)))
+    assert ("🎮", "1 час игры") in [(p.emoji, p.title) for p in starter] and club.business_type == "club"
+    await without_prizes(session, club)
 
     # 2. Бот клуба по токену; сообщение с токеном удаляется
     await pbot.send(nav("bot", club.id))
@@ -159,6 +163,7 @@ async def test_full_club_onboarding_through_buttons(session, pbot):
 async def test_bad_token_is_explained_and_deleted(session, pbot):
     await pbot.send(nav("new"))
     await pbot.send(say("Клуб"))
+    await pbot.send(nav("new_kind"))
     club = await session.scalar(select(Club).where(Club.name == "Клуб"))
 
     await pbot.send(nav("bot", club.id))
@@ -172,6 +177,7 @@ async def test_bad_token_is_explained_and_deleted(session, pbot):
 async def test_removed_prize_is_deactivated_not_deleted(session, pbot):
     await pbot.send(nav("new"))
     await pbot.send(say("Клуб"))
+    await pbot.send(nav("new_kind"))
     club = await session.scalar(select(Club).where(Club.name == "Клуб"))
     await pbot.send(nav("prize_add", club.id))
     await pbot.send(say("Энергетик"))
@@ -186,6 +192,12 @@ async def test_removed_prize_is_deactivated_not_deleted(session, pbot):
     assert prize.active is False
 
 
+async def without_prizes(session, club) -> None:
+    """Новый клуб из пульта создаётся с готовым набором призов; тесты редактора начинают с пустого."""
+    await session.execute(delete(PrizeOption).where(PrizeOption.club_id == club.id))
+    await session.flush()
+
+
 def labels(message) -> list[str]:
     return [b.text for row in message.reply_markup.inline_keyboard for b in row]
 
@@ -194,7 +206,9 @@ async def test_empty_prize_is_offered_right_away(session, pbot):
     """«➕ Добавить приз» сразу предлагает пустой; у пустого спрашивается только шанс."""
     await pbot.send(nav("new"))
     await pbot.send(say("Клуб"))
+    await pbot.send(nav("new_kind"))
     club = await session.scalar(select(Club).where(Club.name == "Клуб"))
+    await without_prizes(session, club)
 
     await pbot.send(nav("prize_add", club.id))
     assert "😔 Добавить пустой приз" in labels(pbot.telegram.of(methods.EditMessageText)[-1])
@@ -218,7 +232,9 @@ async def test_empty_prize_is_offered_right_away(session, pbot):
 async def test_prize_list_hints_when_no_empty_prize(session, pbot):
     await pbot.send(nav("new"))
     await pbot.send(say("Клуб"))
+    await pbot.send(nav("new_kind"))
     club = await session.scalar(select(Club).where(Club.name == "Клуб"))
+    await without_prizes(session, club)
     await pbot.send(nav("prize_add", club.id))
     await pbot.send(say("Кола"))
     await pbot.send(say("60"))
@@ -236,6 +252,7 @@ async def test_prize_list_hints_when_no_empty_prize(session, pbot):
 async def test_invalid_weight_asks_again(session, pbot):
     await pbot.send(nav("new"))
     await pbot.send(say("Клуб"))
+    await pbot.send(nav("new_kind"))
     club = await session.scalar(select(Club).where(Club.name == "Клуб"))
     await pbot.send(nav("prize_add", club.id))
     await pbot.send(say("Энергетик"))

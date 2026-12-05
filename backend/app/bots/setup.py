@@ -11,6 +11,7 @@ from app.bots.registry import registry
 from app.config import get_settings
 from app.crypto import encrypt
 from app.models import BotStatus, Club, ClubBot
+from app.services.business import profile_of
 
 ALLOWED_UPDATES = ["message", "callback_query"]
 
@@ -61,15 +62,20 @@ async def configure_bot(bot: Bot, club_bot: ClubBot, club: Club) -> None:
     # Владельцам платформы /admin виден в меню каждого бота (если они уже писали боту).
     for owner_id in settings.owner_ids:
         await set_staff_commands(bot, owner_id)
+    await describe_bot(bot, club)
+
+
+async def describe_bot(bot: Bot, club: Club) -> None:
+    """Описание бота в Telegram — словами типа заведения («Бот кофейни …»)."""
+    profile = profile_of(club)
     await bot.set_my_description(
         description=(
-            f"Бот клуба «{club.name}».\n\n"
-            "Играйте в бесплатные мини-игры и выигрывайте бонусы клуба: "
-            "часы игры, скидки и напитки."
+            f"Бот {profile.genitive} «{club.name}».\n\n"
+            f"Играйте в бесплатные мини-игры и выигрывайте бонусы {profile.genitive}: {profile.bonuses}."
         )
     )
     await bot.set_my_short_description(
-        short_description=f"Игры клуба «{club.name}»: бесплатные бонусы за игру."
+        short_description=f"Игры {profile.genitive} «{club.name}»: бесплатные бонусы за игру."
     )
 
 
