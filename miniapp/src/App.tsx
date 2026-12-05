@@ -135,7 +135,7 @@ export function App() {
             onShowPrizes={() => switchTab("prizes")}
           />
         )}
-        {tab === "prizes" && <PrizesTab timeZone={me.club.timezone} />}
+        {tab === "prizes" && <PrizesTab me={me} />}
         {tab === "rules" && <RulesTab />}
       </main>
 
@@ -232,7 +232,7 @@ function VisitCard({ me, qr }: { me: Me; qr: string }) {
   return (
     <section className="visit-card">
       <div className="visit-title">Игра откроется после визита</div>
-      <p className="visit-text">Покажите этот QR {w.staff} — вам начислят попытку, и можно будет сыграть.</p>
+      <p className="visit-text">Покажите этот QR {w.staff} — вам начислят попытку, и можно будет сыграть. По нему же выдают выигранные призы.</p>
       <QrImage value={qr} size={200} />
     </section>
   );
@@ -567,7 +567,8 @@ function Registration({ me, onChanged, onShowRules }: { me: Me; onChanged: () =>
 
 // --- Мои призы и правила -------------------------------------------------------------
 
-function PrizesTab({ timeZone }: { timeZone: string }) {
+function PrizesTab({ me }: { me: Me }) {
+  const timeZone = me.club.timezone;
   const [prizes, setPrizes] = useState<Prize[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -584,7 +585,19 @@ function PrizesTab({ timeZone }: { timeZone: string }) {
       </Notice>
     );
   }
-  return <PrizeList prizes={prizes} timeZone={timeZone} />;
+  const qr = me.visit?.qr;
+  return (
+    <>
+      {qr && prizes.some((p) => p.status === "active") && (
+        <section className="visit-card">
+          <div className="visit-title">Ваш QR</div>
+          <p className="visit-text">Покажите его {wordsOf(me.club.words).staff} — выдадут приз и отметят визит.</p>
+          <QrImage value={qr} size={180} />
+        </section>
+      )}
+      <PrizeList prizes={prizes} timeZone={timeZone} />
+    </>
+  );
 }
 
 function RulesTab() {

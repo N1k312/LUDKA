@@ -9,8 +9,8 @@ from datetime import UTC, datetime, timedelta
 from aiogram import methods
 from sqlalchemy import func, select
 
-from app.bots.admin import GUEST_CARD, TODAY_BUTTON, VISIT_NO, VISIT_OK
-from app.models import ClubStaff, Guest, Play, PlayCredit, StaffRole
+from app.bots.admin import GUEST_CARD, TODAY_BUTTON, VISIT_NO, VISIT_OK, VISIT_REDEEM
+from app.models import ClubStaff, Guest, Play, PlayCredit, PrizeCode, StaffRole
 from app.services import clubs, visits
 from app.services.business import BusinessType
 from tests.audit.conftest import BOT_A, TOKEN_A, TOKEN_B, api, club_with_bot, register
@@ -73,7 +73,7 @@ async def test_full_visit_flow(session, telegram, client):
     assert r.status_code == 409 and r.json()["detail"]["code"] == "visit_required"
 
     ask, sent = await scan_and_grant(bot, guest)
-    assert "…1285" in ask.text and "Начислить" in ask.text
+    assert "…1285" in ask.text and ask.reply_markup.inline_keyboard[0][0].text == "💈 Отметить визит"
     assert "Визит отмечен" in bot.edited()[-1].text
     note = next(m for m in sent if m.chat_id == GUEST)
     assert "Спасибо за визит" in note.text and note.reply_markup.inline_keyboard[0][0].text == "Играть"
@@ -214,3 +214,54 @@ async def test_wipe_removes_credits(session, telegram, client):
     await client.post("/api/play/wheel", headers=api(TOKEN_A, BOT_A, GUEST))
     await clubs.wipe_game_data(session, club)
     assert await credits(session, club) == []
+
+
+# --- Один QR гостя: визит и призы ---------------------------------------------------------
+
+
+async def add_code(session, club, guest, code="GGTEST01") -> PrizeCode:
+    prize = PrizeCode(code=code, club_id=club.id, guest_id=guest.id,
+                      prize_option_id=(await clubs.active_prizes(session, club))[0].id, title="Скидка 20%",
+                      expires_at=datetime.now(UTC) + timedelta(days=14))
+    session.add(prize)
+    await session.flush()
+    return prize
+
+
+async def test_one_qr_shows_prizes_and_redeems(session, telegram, client):
+    club, bot = await barbershop(session, telegram, client)
+    await register(bot, GUEST, "77010001285")
+    guest = await guest_of(session, club)
+    code = await add_code(session, club, guest)
+
+    [card] = await bot.send(web_app_data_update(visits.guest_token(guest), user_id=ADMIN))
+    assert "Призы к погашению" in card.text and code.title in card.text
+    buttons = [b.callback_data for row in card.reply_markup.inline_keyboard for b in row]
+    assert buttons == [f"{VISIT_OK}{guest.id}", f"{VISIT_REDEEM}{code.code}"]
+
+    sent = await bot.send(callback_update(f"{VISIT_REDEEM}{code.code}", user_id=ADMIN))
+    await session.refresh(code)
+    assert code.redeemed_by == ADMIN
+    after = bot.edited()[-1]
+    assert "Погашено" in after.text and "Призов к погашению нет" in after.text
+    # Визит можно отметить с того же экрана.
+    assert after.reply_markup.inline_keyboard[0][0].callback_data == f"{VISIT_OK}{guest.id}"
+    assert any("Приз получен" in m.text for m in sent if m.chat_id == GUEST)
+
+    await bot.send(callback_update(f"{VISIT_REDEEM}{code.code}", user_id=ADMIN))  # повторно — не гасится
+    assert "Не погашено" in bot.edited()[-1].text
+
+
+async def test_scan_redeem_is_staff_only_and_club_bound(session, telegram, client):
+    club, bot = await barbershop(session, telegram, client)
+    other, other_bot = await barbershop(session, telegram, client, "Другой", TOKEN_B)
+    await register(bot, GUEST, "77010001285")
+    guest = await guest_of(session, club)
+    code = await add_code(session, club, guest, "GGTEST02")
+
+    await bot.send(callback_update(f"{VISIT_REDEEM}{code.code}", user_id=GUEST))
+    await bot.send(callback_update(f"{VISIT_REDEEM}{code.code}", user_id=STRANGER))
+    await other_bot.send(callback_update(f"{VISIT_REDEEM}{code.code}", user_id=ADMIN))
+    assert "не найден" in telegram.of(methods.AnswerCallbackQuery)[-1].text
+    await session.refresh(code)
+    assert code.redeemed_at is None

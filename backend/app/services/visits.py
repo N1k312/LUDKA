@@ -21,7 +21,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models import Club, Guest, PlayCredit
+from app.models import Club, Guest, PlayCredit, PrizeCode
 from app.services.guests import is_registered
 from app.services.stats import day_start_utc
 
@@ -73,6 +73,17 @@ async def active_credit(db: AsyncSession, guest: Guest, now: datetime | None = N
         .order_by(PlayCredit.expires_at)
         .limit(1)
     )
+
+
+async def active_codes(db: AsyncSession, guest: Guest, now: datetime | None = None) -> list[PrizeCode]:
+    """Непогашенные и не истёкшие промокоды гостя — их показывают мастеру по QR гостя."""
+    now = now or datetime.now(UTC)
+    return list(await db.scalars(
+        select(PrizeCode)
+        .where(PrizeCode.club_id == guest.club_id, PrizeCode.guest_id == guest.id,
+               PrizeCode.redeemed_at.is_(None), PrizeCode.expires_at > now)
+        .order_by(PrizeCode.expires_at)
+    ))
 
 
 async def grant(db: AsyncSession, club: Club, guest_id: int, staff_id: int) -> tuple[Guest, PlayCredit]:

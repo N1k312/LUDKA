@@ -73,9 +73,12 @@ ADD_ADMIN_CALLBACK = "staff:add"
 GUESTS_PAGE = "g:list:"
 GUEST_CARD = "g:card:"
 GUEST_FIND = "g:find"
-# Визит гостя (барбершоп): v:ok:<guest_id> — начислить попытку, v:no — отмена.
+# Визит гостя (барбершоп): v:ok:<guest_id> — начислить попытку, v:r:<CODE> — погасить приз
+# с экрана гостя, v:no — кнопка «Отмена» старых сообщений.
 VISIT_OK = "v:ok:"
+VISIT_REDEEM = "v:r:"
 VISIT_NO = "v:no"
+VISIT_CODES_SHOWN = 5
 
 
 class GuestSearch(StatesGroup):
@@ -393,8 +396,32 @@ def guest_label(guest) -> str:
     return f"{name} ({guest_list.masked_phone(guest)})"
 
 
+async def guest_scan_view(db: AsyncSession, club: Club, guest, note: str = "") -> tuple[str, InlineKeyboardMarkup]:
+    """Один экран по QR гостя: отметить визит и погасить его призы — без второго QR."""
+    credit = await visits.active_credit(db, guest)
+    codes = await visits.active_codes(db, guest)
+    lines = [note, ""] if note else []
+    lines.append(f"💈 <b>{guest_label(guest)}</b>")
+    lines.append(f"Попытка за визит: есть, до {local_datetime(credit.expires_at, club)}" if credit
+                 else "Попытка за визит: нет")
+    rows = []
+    if credit is None:
+        rows.append([InlineKeyboardButton(text="💈 Отметить визит", callback_data=f"{VISIT_OK}{guest.id}")])
+    if codes:
+        lines += ["", "🎁 Призы к погашению:"]
+        for code in codes[:VISIT_CODES_SHOWN]:
+            lines.append(f"• {html.quote(code.title)} — до {local_datetime(code.expires_at, club)}")
+            rows.append([InlineKeyboardButton(text=f"✅ Погасить: {code.title}"[:60],
+                                              callback_data=f"{VISIT_REDEEM}{code.code}")])
+        if len(codes) > VISIT_CODES_SHOWN:
+            lines.append(f"…и ещё {len(codes) - VISIT_CODES_SHOWN} — в «🙋 Гости»")
+    else:
+        lines += ["", "Призов к погашению нет."]
+    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 async def ask_visit(message: Message, club: Club, db: AsyncSession, token: str) -> None:
-    """Отсканирован личный QR гостя — спрашиваем, начислить ли попытку."""
+    """Отсканирован личный QR гостя — экран гостя: визит и его призы."""
     if not after_visit(club):
         await message.answer("Это QR гостя, а не промокод. Попытки за визит есть только у барбершопов.")
         return
@@ -403,13 +430,32 @@ async def ask_visit(message: Message, club: Club, db: AsyncSession, token: str) 
     if guest is None:  # чужой клуб, подделка или удалённый гость — одинаковый ответ
         await message.answer("❌ QR гостя не распознан. Попросите гостя открыть «Играть» в боте этого барбершопа.")
         return
-    await message.answer(
-        f"💈 Визит: {guest_label(guest)}\n\nНачислить гостю попытку сыграть?",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="✅ Начислить", callback_data=f"{VISIT_OK}{guest.id}"),
-            InlineKeyboardButton(text="Отмена", callback_data=VISIT_NO),
-        ]]),
-    )
+    text, markup = await guest_scan_view(db, club, guest)
+    await message.answer(text, reply_markup=markup)
+
+
+@router.callback_query(F.data.startswith(VISIT_REDEEM))
+async def visit_redeem(callback: CallbackQuery, club: Club, db: AsyncSession) -> None:
+    """«✅ Погасить» на экране гостя: гасим и показываем экран заново — визит можно отметить следом."""
+    outcome = await redeem_code(db, club, callback.from_user.id, callback.data.removeprefix(VISIT_REDEEM))
+    await db.commit()  # погашение сохраняется до ответа Telegram
+    if outcome.guest is None:  # код другого клуба или ограничение проверок
+        text = ("Слишком много неудачных проверок. Подождите несколько минут."
+                if outcome.result == RedemptionResult.RATE_LIMITED else "Промокод не найден")
+        with suppress(TelegramAPIError):
+            await callback.answer(text, show_alert=True)
+        return
+    redeemed = outcome.result == RedemptionResult.REDEEMED
+    title = html.quote(outcome.prize.title)
+    note = (f"✅ Погашено: {title}. Выдайте приз гостю." if redeemed
+            else f"⚠️ Не погашено: {title} — уже погашен или истёк.")
+    text, markup = await guest_scan_view(db, club, outcome.guest, note)
+    with suppress(TelegramAPIError):
+        await callback.message.edit_text(text, reply_markup=markup)
+    with suppress(TelegramAPIError):
+        await callback.answer("Погашено" if redeemed else "Не удалось погасить")
+    if redeemed:
+        await notify_guest_redeemed(callback.bot, outcome, club)
 
 
 @router.callback_query(F.data == VISIT_NO)
@@ -433,10 +479,9 @@ async def visit_grant(callback: CallbackQuery, club: Club, db: AsyncSession) -> 
         return
     # Сначала сохраняем попытку, потом говорим с Telegram: сбой ответа её не отменит.
     await db.commit()
+    text, markup = await guest_scan_view(db, club, guest, "✅ Визит отмечен. Гостю отправлено сообщение.")
     with suppress(TelegramAPIError):
-        await callback.message.edit_text(
-            f"✅ Визит отмечен: {guest_label(guest)}\n"
-            f"Попытка действует до {local_datetime(credit.expires_at, club)}. Гостю отправлено сообщение.")
+        await callback.message.edit_text(text, reply_markup=markup)
     with suppress(TelegramAPIError):
         await callback.answer("Попытка начислена")
     await notify_guest_credit(callback.bot, guest, club, credit)
