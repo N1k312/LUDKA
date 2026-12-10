@@ -39,12 +39,12 @@ async def test_disable_asks_then_stops_games_and_notifies_superadmin(session, te
 
     await pbot.send(nav("access_off_yes", club.id))
     notes = to_super(pbot.telegram)
-    card = next(t for t in pbot.texts() if "🔌 Доступ" in t)
+    assert any("Доступ отключён" in t for t in pbot.texts())
     me =(await client.get("/api/me", headers=api(TOKEN_A, BOT_A, GUEST))).json()
 
     await session.refresh(club)
     assert club.status == ClubStatus.DISABLED and me["available"] is False
-    assert "Доступ: ⏸ отключён" in card and any("приостановлен" in t for t in notes)
+    assert "▶️ Вернуть доступ" in str(pbot.telegram.calls) and any("приостановлен" in t for t in notes)
 
 
 async def test_restore_brings_games_back(session, telegram, client, pbot):

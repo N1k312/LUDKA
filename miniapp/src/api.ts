@@ -66,8 +66,11 @@ export interface Visit {
   qr: string | null;
 }
 
+/** Вид Mini App по типу заведения: строгий (барбершоп, кофейня) или игровой (ПК-клуб). */
+export type Style = "minimal" | "tiles";
+
 export interface Me {
-  club: { name: string; timezone: string; words?: Words };
+  club: { name: string; timezone: string; words?: Words; style?: Style };
   guest: { first_name: string; registered: boolean; has_phone: boolean; has_consent: boolean };
   available: boolean;
   games: Game[];

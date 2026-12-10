@@ -35,7 +35,7 @@ from app.config import get_settings
 from app.models import Club, ClubStaff, ClubStatus, RedemptionResult, StaffRole
 from app.bots.handlers import play_keyboard
 from app.services import guest_list, stats, visits
-from app.services.business import after_visit
+from app.services.business import after_visit, profile_of
 from app.services.guests import is_registered
 from app.services.redemption import FAILED_WINDOW, Outcome, check_code, normalize_code, redeem_code
 from app.services.wheel import GAME_ICONS
@@ -206,7 +206,7 @@ async def notify_guest_redeemed(bot: Bot, outcome: Outcome, club: Club) -> None:
 @router.message(Command("admin"))
 async def admin_menu(message: Message, club: Club, role: Role) -> None:
     lines = [
-        f"🛠 Админ-панель клуба {html.bold(html.quote(club.name))}",
+        f"🛠 Админ-панель {profile_of(club).genitive} {html.bold(html.quote(club.name))}",
         f"Ваша роль: {ROLE_TITLES[role]}",
         "",
         "Нажмите «📷 Сканировать QR» или просто отправьте промокод сообщением (например, GG-7K3M9Q).",
@@ -221,7 +221,7 @@ async def admin_menu(message: Message, club: Club, role: Role) -> None:
     if can_edit_branding(role, club):
         lines.append("«🎨 Оформление» — палитра, логотип и префикс промокодов.")
     if can_assign_superadmin(role):
-        lines.append("«👑 Назначить суперадмина» — один на клуб, прежний станет админом.")
+        lines.append("«👑 Назначить суперадмина» — он может быть только один, прежний станет админом.")
     await message.answer("\n".join(lines), reply_markup=admin_keyboard(message.bot.id, role, club))
 
 
@@ -262,7 +262,7 @@ async def guests_view(db: AsyncSession, club: Club, number: int) -> tuple[str, I
     rows, pages = await guest_list.page(db, club, number)
     number = min(max(number, 0), pages - 1)
     text = (
-        f"🙋 <b>Гости</b> клуба {html.quote(club.name)}\n\n"
+        f"🙋 <b>Гости</b> {profile_of(club).genitive} {html.quote(club.name)}\n\n"
         f"Всего: {s['total']} · регистрация завершена: {s['registered']} · "
         f"с активными призами: {s['with_prizes']}\n\n"
         "✅ — зарегистрирован, 📱 — нет номера, 📜 — правила не приняты. 🎮 — игр,🎁 — активных призов.\n"
@@ -293,7 +293,7 @@ def card_text(club: Club, c: guest_list.GuestCard) -> str:
     if not is_registered(g):
         next_play = "после регистрации"
     elif not c.games_on:
-        next_play = "игры клуба выключены"
+        next_play = "игры выключены"
     else:
         next_play = "сейчас" if c.next_play is None else local_datetime(c.next_play, club)
     lines = [
@@ -572,8 +572,8 @@ def staff_text_and_keyboard(club: Club, staff: list[ClubStaff], role: Role, acto
     add = [InlineKeyboardButton(text="➕ Добавить админа", callback_data=ADD_ADMIN_CALLBACK)]
     if not staff:
         markup = InlineKeyboardMarkup(inline_keyboard=[add]) if can_manage_admins(role) else None
-        return f"В клубе {html.quote(club.name)} пока нет сотрудников.", markup
-    lines, buttons = [f"👥 Сотрудники клуба {html.bold(html.quote(club.name))}", ""], []
+        return f"В {html.quote(club.name)} пока нет сотрудников.", markup
+    lines, buttons = [f"👥 Сотрудники {profile_of(club).genitive} {html.bold(html.quote(club.name))}", ""], []
     for s in staff:
         person = Person(s.telegram_id, s.first_name, s.username)
         is_owner = s.role == StaffRole.OWNER
@@ -596,7 +596,7 @@ def staff_text_and_keyboard(club: Club, staff: list[ClubStaff], role: Role, acto
 @router.callback_query(F.data == ADD_ADMIN_CALLBACK)
 async def ask_new_admin(callback: CallbackQuery, role: Role) -> None:
     if not can_manage_admins(role):
-        await callback.answer("Добавлять админов может суперадмин клуба", show_alert=True)
+        await callback.answer("Добавлять админов может суперадмин", show_alert=True)
         return
     with suppress(TelegramAPIError):
         await callback.answer()
@@ -614,7 +614,7 @@ async def cancel_pick(message: Message, club: Club, role: Role) -> None:
 @router.message(F.text == STAFF_BUTTON)
 async def show_staff(message: Message, club: Club, db: AsyncSession, role: Role) -> None:
     if not can_manage_admins(role):
-        await message.answer("Список сотрудников доступен суперадмину клуба.")
+        await message.answer("Список сотрудников доступен суперадмину.")
         return
     text, keyboard = staff_text_and_keyboard(club, await list_staff(db, club), role, message.from_user.id)
     await message.answer(text, reply_markup=keyboard)
@@ -625,7 +625,7 @@ async def greet_new_staff(bot: Bot, club: Club, telegram_id: int, title: str) ->
     try:
         await bot.send_message(
             telegram_id,
-            f"Вас назначили: {title} клуба {html.bold(html.quote(club.name))}.\n"
+            f"Вас назначили: {title} {profile_of(club).genitive} {html.bold(html.quote(club.name))}.\n"
             "Откройте /admin, чтобы проверять и гасить промокоды.",
         )
     except Exception:  # человек ещё не писал боту — увидит /admin, когда напишет
@@ -642,7 +642,7 @@ async def user_picked(message: Message, club: Club, db: AsyncSession, role: Role
     try:
         if shared.request_id == PICK_SUPERADMIN:
             _, previous = await assign_superadmin(db, club, role, person)
-            text = f"👑 {html.quote(person.title())} — суперадмин клуба {html.quote(club.name)}."
+            text = f"👑 {html.quote(person.title())} — суперадмин {profile_of(club).genitive} {html.quote(club.name)}."
             if previous is not None:
                 text += f"\nПрежний суперадмин ({html.quote(Person(previous.telegram_id, previous.first_name, previous.username).title())}) теперь админ."
             await message.answer(text)
@@ -651,7 +651,7 @@ async def user_picked(message: Message, club: Club, db: AsyncSession, role: Role
             await add_admin(db, club, role, person)
             await db.commit()  # сначала база, потом Telegram
             # Ответ возвращает обычную клавиатуру вместо временной «выбрать человека».
-            await message.answer(f"🔑 {html.quote(person.title())} — админ клуба {html.quote(club.name)}.",
+            await message.answer(f"🔑 {html.quote(person.title())} — админ {profile_of(club).genitive} {html.quote(club.name)}.",
                                  reply_markup=admin_keyboard(message.bot.id, role, club))
             await greet_new_staff(message.bot, club, person.telegram_id, "админ")
     except StaffError as e:

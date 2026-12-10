@@ -294,9 +294,12 @@ async def test_f12_platform_card_reflects_state(session, telegram, pbot):
     await pbot.send(nav("club", club.id))
     card = pbot.texts()[-1]
 
-    for fragment in ("Arena", "@test_club_bot", "пробный период", "раз в 7 дн.", "Призов: 2", "сумма весов 100", "Аня"):
+    for fragment in ("Arena", "@test_club_bot", "пробный период", "раз в 7 дн.", "призов 2", "За 30 дней"):
         assert fragment in card, fragment
-    assert "⚠️" not in card
+    assert "⚠️" not in card and "ℹ️" not in card
+
+    await pbot.send(nav("more", club.id))  # подробности — в «⚙️ Ещё»
+    assert "Аня" in pbot.texts()[-1] and "Тип: Компьютерный клуб" in pbot.texts()[-1]
 
 
 @pytest.mark.parametrize("prizes,warning", [((), "Нет призов"), ((("Приз", 1, False),), "Нет пустого сектора")])

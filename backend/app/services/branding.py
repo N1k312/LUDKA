@@ -11,6 +11,7 @@ from pathlib import Path
 
 from app.config import get_settings
 from app.models import Club
+from app.services import business
 
 DEFAULT_PALETTE = "classic"
 DEFAULT_CODE_PREFIX = "GG"
@@ -71,6 +72,27 @@ def set_palette(club: Club, key: str) -> None:
     if key not in PALETTES:
         raise BrandingError("Такой палитры нет")
     save(club, {**data(club), "palette": key})
+
+
+def can_choose_style(club: Club) -> bool:
+    return business.profile_of(club).style_choice
+
+
+def set_style(club: Club, key: str) -> None:
+    """Вид Mini App («Минимализм» или «Плитка») — только там, где тип заведения разрешает выбор."""
+    if not can_choose_style(club):
+        raise BrandingError("Вид этого заведения выбрать нельзя")
+    if key not in business.STYLES:
+        raise BrandingError("Такого вида нет")
+    save(club, {**data(club), "style": key})
+
+
+STYLE_ASK = (
+    "🧩 <b>Вид Mini App</b>\n\n"
+    "«Плитка» — тёмные карточки игр с цветом палитры.\n"
+    "«Минимализм» — чёрный фон, игры списком, белые кнопки (палитра в нём не нужна).\n\n"
+    "Выберите:"
+)
 
 
 def set_code_prefix(club: Club, prefix: str) -> None:
@@ -136,11 +158,23 @@ def reset(club: Club, everything: bool = False) -> None:
     save(club, {k: v for k, v in data(club).items() if k in keep})
 
 
+MINIMAL_COLORS = "Цвета: чёрный фон и белые кнопки (вид «Минимализм», палитра не нужна)"
+
+
+def palette_matters(club: Club) -> bool:
+    """В «Минимализме» (барбершоп, кофейня) цвета Mini App постоянные — палитра ни на что не влияет."""
+    return business.style(club) != "minimal"
+
+
 def summary(club: Club) -> list[str]:
     """Строки для экрана «Оформление» в боте клуба и пульте (HTML)."""
     prefix = code_prefix(club)
+    colors = (MINIMAL_COLORS if not palette_matters(club)
+              else f"Палитра: {PALETTES[resolved(club)['palette']]['title']}")
+    view = ([f"Вид: {business.STYLE_TITLES[business.style(club)]}"] if can_choose_style(club) else [])
     return [
-        f"Палитра: {PALETTES[resolved(club)['palette']]['title']}",
+        *view,
+        colors,
         f"Префикс промокодов: {prefix} (новые коды: <code>{prefix}-XXXXXX</code>)",
         f"Логотип: {'есть' if image_path(club, 'logo') else 'нет'}",
     ]

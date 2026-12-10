@@ -29,7 +29,7 @@ class Role(StrEnum):
 
 ROLE_TITLES = {
     Role.PLATFORM_OWNER: "владелец платформы",
-    Role.SUPERADMIN: "суперадмин клуба",
+    Role.SUPERADMIN: "суперадмин",
     Role.ADMIN: "админ",
 }
 
@@ -129,12 +129,12 @@ def _fill(staff: ClubStaff, person: Person) -> None:
 
 async def add_admin(db: AsyncSession, club: Club, actor_role: Role | None, person: Person) -> ClubStaff:
     if not can_manage_admins(actor_role):
-        raise StaffError("Добавлять админов может суперадмин клуба или владелец платформы")
+        raise StaffError("Добавлять админов может суперадмин или владелец платформы")
     if is_platform_owner(person.telegram_id):
         raise StaffError("Это владелец платформы — у него и так все права")
     staff = await _get(db, club, person.telegram_id)
     if staff is not None and staff.role == StaffRole.OWNER:
-        raise StaffError("Это суперадмин клуба — он уже может всё, что админ")
+        raise StaffError("Это суперадмин — он уже может всё, что админ")
     if staff is None:
         staff = ClubStaff(club_id=club.id, telegram_id=person.telegram_id, role=StaffRole.ADMIN)
         db.add(staff)
@@ -187,12 +187,12 @@ async def remove_staff(
 ) -> ClubStaff:
     staff = await _get(db, club, telegram_id)
     if staff is None:
-        raise StaffError("Этот человек уже не сотрудник клуба")
+        raise StaffError("Этот человек уже не сотрудник")
     if staff.role == StaffRole.OWNER:
         if not can_assign_superadmin(actor_role):
             raise StaffError("Суперадмина может снять только владелец платформы")
     elif not can_manage_admins(actor_role):
-        raise StaffError("Убирать админов может суперадмин клуба или владелец платформы")
+        raise StaffError("Убирать админов может суперадмин или владелец платформы")
     if telegram_id == actor_id and actor_role != Role.PLATFORM_OWNER:
         raise StaffError("Нельзя убрать самого себя")
     await db.delete(staff)

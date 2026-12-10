@@ -166,7 +166,7 @@ async def notify_platform(club: Club, role: Role, user: User, change: str, what:
     if bot is None or role == Role.PLATFORM_OWNER:
         return
     who = Person(user.id, user.first_name, user.username).title()
-    text = (f"{'🎨' if what == 'оформление' else '🎁'} Клуб {html.bold(html.quote(club.name))} изменил {what}\n"
+    text = (f"{'🎨' if what == 'оформление' else '🎁'} Заведение {html.bold(html.quote(club.name))} изменило {what}\n"
             f"Кто: {html.quote(who)}\nЧто: {html.quote(change)}")
     for owner_id in get_settings().owner_ids:
         with suppress(Exception):  # владелец мог ещё не писать пульту
@@ -197,12 +197,12 @@ async def leave_input(message: Message, state: FSMContext, role: Role) -> None:
 @router.callback_query(F.data.startswith(PREFIX), CannotEdit())
 async def denied(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
-    await callback.answer("Призы может менять только суперадмин клуба", show_alert=True)
+    await callback.answer("Призы может менять только суперадмин", show_alert=True)
 
 
 @router.message(F.text.in_(OPEN_BUTTONS), CannotEdit())
 async def denied_menu(message: Message) -> None:
-    await message.answer("Игры, призы и шансы доступны суперадмину клуба.")
+    await message.answer("Игры, призы и шансы доступны суперадмину.")
 
 
 # --- Просмотр --------------------------------------------------------------------------------
@@ -417,7 +417,7 @@ async def add_start(callback: CallbackQuery, club: Club, db: AsyncSession, state
     его можно поменять в карточке приза."""
     prizes = await clubs.active_prizes(db, club)
     if len(prizes) >= prize_service.MAX_SECTORS:
-        await callback.answer(f"В клубе максимум {prize_service.MAX_SECTORS} призов", show_alert=True)
+        await callback.answer(f"Можно не больше {prize_service.MAX_SECTORS} призов", show_alert=True)
         return
     empty = callback.data == ADD_EMPTY or callback.data.startswith(OLD_EMPTY)
     await state.set_state(PrizeEdit.new_prize)
@@ -433,7 +433,7 @@ async def add_start(callback: CallbackQuery, club: Club, db: AsyncSession, state
         sample = html.quote(profile_of(club).prize_example)
         ask = (f"Отправьте приз и шанс одним сообщением, например <code>{sample} 20</code>. "
                f"Промокод будет действовать {prize_service.DEFAULT_TTL_DAYS} дней — срок можно поменять в карточке приза.")
-    await callback.message.answer(f"Приз появится во всех играх клуба.\n\n{ask}\n{hint}\n/cancel — отменить.",
+    await callback.message.answer(f"Приз появится во всех играх.\n\n{ask}\n{hint}\n/cancel — отменить.",
                                   reply_markup=InlineKeyboardMarkup(inline_keyboard=[[other]]))
 
 

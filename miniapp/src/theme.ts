@@ -14,22 +14,28 @@ import "@fontsource/unbounded/cyrillic-ext-700.css";
 import "@fontsource/unbounded/cyrillic-700.css";
 import "@fontsource/unbounded/latin-400.css";
 import "@fontsource/unbounded/latin-700.css";
-import type { Branding } from "./api";
+import type { Branding, Style } from "./api";
 import { paintTelegram } from "./telegram";
 
 export const BASE_BG = "#090a10";
+export const MINIMAL_BG = "#000000";
+export const MINIMAL_ACCENT = "#ffffff";
 // cyrillic-ext — казахские буквы. Файл шрифта скачивается, только когда клуб его выбрал.
 const FONTS: Record<string, string> = { russo: '"Russo One"', play: '"Play"', unbounded: '"Unbounded"' };
 
-/** Акцент — свой цвет клуба или палитра (по умолчанию фиолетовая). Фон рисует слой .bg-layer. */
-export function applyBranding(b: Branding | undefined) {
+/** Акцент — свой цвет клуба или палитра (по умолчанию фиолетовая). Фон рисует слой .bg-layer.
+ *  «Минимализм» (барбершоп, кофейня): чёрный фон, белые кнопки; палитра и свой фон не действуют,
+ *  свой цвет кнопок — действует. */
+export function applyBranding(b: Branding | undefined, style: Style | undefined) {
   const root = document.documentElement;
   const set = (name: string, value: string | null | undefined) =>
     value ? root.style.setProperty(name, value) : root.style.removeProperty(name);
+  const minimal = style === "minimal";
+  root.dataset.style = minimal ? "minimal" : "tiles";
   const c = b?.custom;
-  const bg = c?.background;
-  set("--accent", c?.accent ?? b?.accent);
-  set("--accent-text", c?.accent_text);
+  const bg = minimal ? undefined : c?.background;
+  set("--accent", c?.accent ?? (minimal ? MINIMAL_ACCENT : b?.accent));
+  set("--accent-text", c?.accent_text ?? (minimal ? "#000000" : null));
   set("--bg", bg?.color);
   set("--font", c?.font ? FONTS[c.font] : null);
   set("--font-synthesis", c?.font === "russo" ? "none" : null); // у Russo One нет жирного начертания
@@ -42,5 +48,5 @@ export function applyBranding(b: Branding | undefined) {
         : null,
   );
   root.classList.toggle("custom-bg", Boolean(bg?.image_url || bg?.color));
-  paintTelegram(bg?.color ?? BASE_BG);
+  paintTelegram(bg?.color ?? (minimal ? MINIMAL_BG : BASE_BG));
 }

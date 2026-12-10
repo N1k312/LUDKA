@@ -6,7 +6,8 @@ import type { GameType, Sector } from "./api";
 
 export type IconName =
   | "gamepad" | "gift" | "rules" | "volume" | "mute" | "offline" | "lock" | "alert" | "pause"
-  | "tool" | "clock" | "back" | "qr" | "check" | "phone" | "x" | "trophy" | "retry";
+  | "tool" | "clock" | "back" | "qr" | "check" | "phone" | "x" | "trophy" | "retry"
+  | "wheel" | "cup" | "box" | "chevron";
 
 const PATHS: Record<IconName, ReactNode> = {
   gamepad: (
@@ -97,6 +98,27 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4" />
     </>
   ),
+  // Линейные значки игр — для строгого вида «Минимализм».
+  wheel: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" />
+      <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+    </>
+  ),
+  cup: (
+    <>
+      <path d="M5 7h14l-1.6 13a1 1 0 0 1-1 .9H7.6a1 1 0 0 1-1-.9z" />
+      <path d="M4 4h16v3H4zM6.2 12h11.6" />
+    </>
+  ),
+  box: (
+    <>
+      <path d="M3 8.5 12 4l9 4.5v7L12 20l-9-4.5z" />
+      <path d="m3 8.5 9 4.5 9-4.5M12 13v7" />
+    </>
+  ),
+  chevron: <path d="m9 6 6 6-6 6" />,
   retry: (
     <>
       <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
@@ -179,12 +201,12 @@ function WheelArt({ size }: { size: number }) {
 export function CupArt({ size, id = "cup-shade" }: { size?: number; id?: string }) {
   return (
     <svg viewBox="0 0 80 100" width={size ? size * 0.8 : undefined} height={size} aria-hidden="true">
-      <path d="M10 10 H70 L61 94 Q40 100 19 94 Z" style={{ fill: "var(--accent)" }} />
+      <path d="M10 10 H70 L61 94 Q40 100 19 94 Z" style={{ fill: "var(--cup, var(--accent))" }} />
       <path d="M10 10 H70 L61 94 Q40 100 19 94 Z" fill={`url(#${id})`} />
       <path d="M16 14 H26 L22 88 H19 Z" fill="#ffffff" opacity="0.22" />
       <path d="M13 34 H67 L66 42 H14 Z" fill="#ffffff" opacity="0.85" />
       <path d="M14.5 50 H65.5 L64.7 56 H15.3 Z" fill="#ffffff" opacity="0.5" />
-      <rect x="5" y="3" width="70" height="11" rx="5.5" style={{ fill: "var(--accent)" }} />
+      <rect x="5" y="3" width="70" height="11" rx="5.5" style={{ fill: "var(--cup, var(--accent))" }} />
       <rect x="5" y="3" width="70" height="11" rx="5.5" fill="#ffffff" opacity="0.28" />
       <defs>
         <linearGradient id={id} x1="0" x2="1">

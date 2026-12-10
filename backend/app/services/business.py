@@ -37,6 +37,11 @@ class Profile:
     # False — оформление меняют только суперадмин и владелец платформы, обычным админам
     # (мастерам барбершопа) кнопки «🎨 Оформление» нет.
     admins_edit_branding: bool = True
+    # Вид Mini App (решение владельца 2026-12-10): "minimal" — строгий в духе iOS (барбершоп,
+    # кофейня), "tiles" — тёмный игровой (ПК-клуб).
+    style: str = "tiles"
+    # Может ли заведение само выбрать вид в «🎨 Оформлении» (ПК-клуб: «Минимализм» или «Плитка»).
+    style_choice: bool = False
 
 
 PROFILES: dict[BusinessType, Profile] = {
@@ -53,7 +58,7 @@ PROFILES: dict[BusinessType, Profile] = {
             ("🏆", "3 часа игры", 2, False),
             ("😔", "Повезёт в следующий раз", 25, True),
         ),
-        palette="classic", cooldown_seconds=7 * DAY,
+        palette="classic", cooldown_seconds=7 * DAY, style_choice=True,
     ),
     BusinessType.COFFEE: Profile(
         title="Кофейня", icon="☕",
@@ -68,7 +73,7 @@ PROFILES: dict[BusinessType, Profile] = {
             ("🎁", "Любой напиток бесплатно", 3, False),
             ("😔", "Повезёт в следующий раз", 30, True),
         ),
-        palette="sunset", cooldown_seconds=7 * DAY,
+        palette="sunset", cooldown_seconds=7 * DAY, style="minimal",
     ),
     BusinessType.BARBER: Profile(
         title="Барбершоп", icon="💈",
@@ -85,6 +90,7 @@ PROFILES: dict[BusinessType, Profile] = {
             ("😔", "Повезёт в следующий раз", 35, True),
         ),
         palette="gold", cooldown_seconds=30 * DAY, after_visit=True, admins_edit_branding=False,
+        style="minimal",
     ),
 }
 
@@ -106,6 +112,17 @@ def profile_of(club) -> Profile:
 def after_visit(club) -> bool:
     """Игра только после визита (барбершоп)."""
     return profile_of(club).after_visit
+
+
+STYLES = ("minimal", "tiles")
+STYLE_TITLES = {"minimal": "Минимализм", "tiles": "Плитка"}
+
+
+def style(club) -> str:
+    """Вид Mini App: выбранный в «🎨 Оформлении» (если тип разрешает выбор), иначе — по типу."""
+    profile = profile_of(club)
+    chosen = (club.branding or {}).get("style")
+    return chosen if profile.style_choice and chosen in STYLES else profile.style
 
 
 def words(club) -> dict[str, str]:

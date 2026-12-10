@@ -3,7 +3,7 @@
 // ?mock=offline (нет связи). Оформление клуба: &brand=neon|sunset|ocean|forest|gold (+ &logo); своё оформление: &custom, &custom=color, &font=russo|play|unbounded; &preview; тип заведения: &kind=coffee|barber.
 // В production-сборку не попадает (isMock ложен вне `npm run dev`).
 
-import type { Branding, CustomBranding, Game, GameType, Me, Prize, Sector, SpinResult, Words } from "./api";
+import type { Branding, CustomBranding, Game, GameType, Me, Prize, Sector, SpinResult, Style, Words } from "./api";
 import { ApiError } from "./api";
 
 const params = new URLSearchParams(window.location.search);
@@ -25,12 +25,14 @@ const PALETTES: Record<string, Omit<Branding, "palette" | "code_prefix" | "logo_
           wheel: ["#c9a227", "#2b2b2b", "#e0b84c", "#3d3d3d", "#a8841a", "#575757"] },
 };
 const brandKey = params.get("brand") ?? "";
-// &kind=coffee|barber — слова типа заведения («Игры кофейни»).
+// &kind=coffee|barber — слова типа заведения («Игры кофейни») и вид «Минимализм».
 const MOCK_WORDS: Record<string, Words> = {
   coffee: { type: "coffee", genitive: "кофейни", dative: "кофейне", staff: "бариста" },
-  barber: { type: "barber", genitive: "барбершопа", dative: "барбершопу", staff: "администратору" },
+  barber: { type: "barber", genitive: "барбершопа", dative: "барбершопу", staff: "мастеру или администратору" },
 };
 const mockWords: Words | undefined = MOCK_WORDS[params.get("kind") ?? ""];
+// Вид — по типу заведения, как на сервере; &style=minimal|tiles — принудительно.
+const mockStyle: Style = (params.get("style") as Style | null) ?? (mockWords ? "minimal" : "tiles");
 // Барбершоп — игра после визита; &visit=credit — попытка уже начислена.
 const mockVisit = params.get("kind") === "barber"
   ? { required: true, has_credit: params.get("visit") === "credit",
@@ -124,7 +126,7 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
 
   if (key === "GET /me") {
     const me: Me = {
-      club: { name: brandKey ? "Cyber Arena" : "Тестовый клуб", timezone: "Asia/Almaty", words: mockWords },
+      club: { name: brandKey ? "Cyber Arena" : "Тестовый клуб", timezone: "Asia/Almaty", words: mockWords, style: mockStyle },
       guest: { first_name: "Никита", registered: hasConsent && hasPhone, has_phone: hasPhone, has_consent: hasConsent },
       available: variant !== "unavailable",
       games: (["wheel", "cups", "case"] as GameType[]).map((type): Game => ({

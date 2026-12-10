@@ -18,6 +18,7 @@ from app.bots.prize_editor import IMAGE as PRIZE_IMAGE
 from app.bots.prize_editor import IMAGE_DEL
 from app.models import Club, ClubBot, ClubStaff, Guest, Play, PrizeCode, StaffRole
 from app.services import branding, clubs, images
+from app.services.business import BusinessType
 from app.services import custom_branding as custom
 from tests.audit.conftest import BOT_A, BOT_B, OWNER, TOKEN_A, TOKEN_B, api, club_with_bot
 from tests.audit.test_branding import photo_update
@@ -330,7 +331,7 @@ async def test_owner_is_notified_on_publish(arena, platform_on):
     assert not [m for m in bot.telegram.of(methods.SendMessage) if m.chat_id == OWNER]  # черновик — без уведомлений
     await bot.send(press(PUBLISH))
     [note] = [m for m in bot.telegram.of(methods.SendMessage) if m.chat_id == OWNER]
-    assert "изменил оформление" in note.text
+    assert "изменило оформление" in note.text
 
 
 async def test_other_club_is_untouched(session, arena):
@@ -424,3 +425,39 @@ async def test_preview_button_opens_this_bot(session, arena):
     row = await session.scalar(select(ClubBot).where(ClubBot.club_id == club.id))
     urls = [b.web_app.url for r in menu.reply_markup.inline_keyboard for b in r if b.web_app]
     assert urls == [f"https://example.test/app/?bot={row.bot_id}&preview=1"]
+
+
+def buttons_of(message) -> set[str]:
+    return {b.callback_data for r in message.reply_markup.inline_keyboard for b in r if b.callback_data}
+
+
+@pytest.mark.parametrize("kind", [BusinessType.BARBER, BusinessType.COFFEE])
+async def test_minimal_style_shows_only_what_guest_sees(session, arena, kind):
+    """«Минимализм»: фон, обод, кейс и карточки игр не видны гостю — и в боте их нет."""
+    club, bot, _ = arena
+    club.business_type = kind
+    await session.flush()
+
+    await bot.send(press(MENU))
+    [menu] = bot.edited()
+    assert BACKGROUND not in buttons_of(menu) and f"{COLOR}rim" not in buttons_of(menu)
+    assert {f"{COLOR}accent", FONTS, IMAGES} <= buttons_of(menu)
+    assert "Фон:" not in menu.text and "Обод" not in menu.text and "Цвет кнопок: белый" in menu.text
+
+    await bot.send(press(IMAGES))
+    [pictures] = bot.edited()
+    assert buttons_of(pictures) - {MENU} == {f"{IMAGE}cup", f"{IMAGE}hub"}
+
+    await bot.send(press(f"{COLOR}accent"))
+    [ask] = bot.edited()
+    assert "белый" in ask.text and "палитр" not in ask.text
+
+
+async def test_tiles_style_keeps_all_settings(arena):
+    _, bot, _ = arena
+    await bot.send(press(MENU))
+    [menu] = bot.edited()
+    assert {BACKGROUND, f"{COLOR}rim", f"{COLOR}accent", FONTS, IMAGES} <= buttons_of(menu)
+    await bot.send(press(IMAGES))
+    [pictures] = bot.edited()
+    assert len(buttons_of(pictures) - {MENU}) == len(custom.IMAGES)

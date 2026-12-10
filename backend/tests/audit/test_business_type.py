@@ -8,13 +8,17 @@ import pytest
 from aiogram import methods
 from sqlalchemy import select
 
-from app.models import Club
+from app.bots.admin import GAMES_BUTTON, GUESTS_BUTTON, PICK_ADMIN, STAFF_BUTTON, TODAY_BUTTON
+from app.models import Club, ClubStaff, StaffRole
 from app.platform_bot.handlers import KINDS
-from app.services import branding, clubs
-from app.services.business import PROFILES, BusinessType, business_type, words
+from app.bots.branding_editor import MENU as BR_MENU
+from app.bots.branding_editor import STYLE as BR_STYLE
+from app.bots.branding_editor import STYLES as BR_STYLES
+from app.services import branding, business, clubs
+from app.services.business import PROFILES, STYLES, BusinessType, business_type, words
 from app.services.prizes import PrizeError, parse_new_prize
 from tests.audit.conftest import BOT_A, TOKEN_A, api, club_with_bot, nav, register, say
-from tests.botkit import BotClient, message_update
+from tests.botkit import BotClient, callback_update, message_update, users_shared_update
 
 GUEST = 555
 COFFEE = KINDS.index(BusinessType.COFFEE)
@@ -35,6 +39,7 @@ def test_every_type_has_full_profile():
         assert p.palette in branding.PALETTES
         assert any(empty for *_, empty in p.starter_prizes) and any(not e for *_, e in p.starter_prizes)
         assert len(p.starter_prizes) <= 12
+        assert p.style in STYLES
 
 
 def test_unknown_type_falls_back_to_computer_club():
@@ -93,6 +98,7 @@ async def test_coffee_guest_sees_coffee_words(session, telegram, client):
     me = (await client.get("/api/me", headers=api(TOKEN_A, BOT_A, GUEST))).json()
     assert me["club"]["words"] == {"type": "coffee", "genitive": "кофейни", "dative": "кофейне",
                                    "staff": "бариста"}
+    assert me["club"]["style"] == "minimal"  # кофейня — строгий вид, как барбершоп
     rules = (await client.get("/api/rules", headers=api(TOKEN_A, BOT_A, GUEST))).json()
     assert rules["words"]["genitive"] == "кофейни"
 
@@ -104,6 +110,12 @@ async def test_computer_club_texts_unchanged(session, telegram, client):
     first = telegram.of(methods.SendMessage)[-1].text
     assert "бот клуба" in first and "часы игры" in first
     assert words(club)["genitive"] == "клуба"
+    me = (await client.get("/api/me", headers=api(TOKEN_A, BOT_A, GUEST))).json()
+    assert me["club"]["style"] == "tiles"  # ПК-клуб — игровой вид
+
+
+def test_barbershop_gets_minimal_style():
+    assert PROFILES[BusinessType.BARBER].style == "minimal"
 
 
 async def test_change_type_keeps_prizes_and_updates_bot_description(session, pbot):
@@ -121,8 +133,8 @@ async def test_change_type_keeps_prizes_and_updates_bot_description(session, pbo
     assert club.cooldown_seconds == cooldown and club.branding is None
     described = pbot.telegram.of(methods.SetMyDescription)
     assert described and "барбершопа" in described[-1].description
-    assert "Барбершоп" in pbot.texts()[-1]  # карточка с новым типом
-    assert "после визита" in pbot.texts()[-1] and "Лимит" not in pbot.texts()[-1]
+    assert "💈" in pbot.texts()[-1]  # карточка с новым типом
+    assert "после визита" in pbot.texts()[-1] and "раз в" not in pbot.texts()[-1]
 
 
 async def test_change_type_rejects_bad_value(session, pbot):
@@ -137,3 +149,72 @@ async def test_prize_example_follows_type():
     with pytest.raises(PrizeError, match="Капучино 20"):
         parse_new_prize("Капучино", empty=False, example=PROFILES[BusinessType.COFFEE].prize_example)
     assert parse_new_prize("☕ Капучино 15", empty=False) == ("☕", "Капучино", 15)
+
+
+async def test_barbershop_staff_never_see_club_word(session, telegram, client):
+    """Сотрудники барбершопа видят «барбершоп», а не «клуб», на всех экранах админ-панели."""
+    club, club_bot = await club_with_bot(session, "Barber King", TOKEN_A)
+    club.business_type = BusinessType.BARBER
+    session.add(ClubStaff(club_id=club.id, telegram_id=1001, role=StaffRole.OWNER))
+    await session.flush()
+    bot = BotClient(client, telegram, club_bot)
+
+    replies = []
+    for text in ("/admin", GUESTS_BUTTON, STAFF_BUTTON, TODAY_BUTTON, GAMES_BUTTON):
+        replies += await bot.send(message_update(text, user_id=1001))
+    replies += await bot.send(users_shared_update(PICK_ADMIN, 2002, user_id=1001))
+
+    texts = [m.text for m in replies]
+    assert any("Админ-панель барбершопа" in t for t in texts)
+    assert any("Сотрудники барбершопа" in t for t in texts)
+    assert any("админ барбершопа" in t for t in texts)  # ответ суперадмину и приветствие новому
+    assert not [t for t in texts if "клуб" in t.lower()]
+
+
+# --- Вид Mini App: ПК-клуб выбирает «Минимализм» или «Плитка» ------------------------------
+
+
+async def test_club_chooses_style_in_pult_and_guest_gets_it(session, pbot, client):
+    club, row = await club_with_bot(session, "Arena", TOKEN_A)
+    assert business.style(club) == "tiles"
+
+    await pbot.send(nav("brand", club.id))
+    assert "Вид: Плитка" in pbot.texts()[-1]
+    await pbot.send(nav("brand_styles", club.id))
+    await pbot.send(nav("brand_style", club.id, STYLES.index("minimal")))
+    await session.refresh(club)
+    assert business.style(club) == "minimal"
+    card = pbot.texts()[-1]
+    assert "Вид сохранён" in card and "Вид: Минимализм" in card and "Палитра" not in card
+
+    response = await client.get("/api/me", headers=api(TOKEN_A, BOT_A, GUEST))
+    assert response.json()["club"]["style"] == "minimal"
+
+
+async def test_staff_chooses_style_in_club_bot(session, client, telegram):
+    club, row = await club_with_bot(session, "Arena", TOKEN_A)
+    session.add(ClubStaff(club_id=club.id, telegram_id=2001, role=StaffRole.OWNER))
+    await session.flush()
+    bot = BotClient(client, telegram, row)
+
+    await bot.send(callback_update(BR_MENU, user_id=2001))
+    assert BR_STYLES in {b.callback_data for r in bot.edited()[-1].reply_markup.inline_keyboard for b in r}
+    await bot.send(callback_update(f"{BR_STYLE}minimal", user_id=2001))
+    await session.refresh(club)
+    assert business.style(club) == "minimal"
+
+
+@pytest.mark.parametrize("kind", [BusinessType.BARBER, BusinessType.COFFEE])
+async def test_style_is_fixed_for_barber_and_coffee(session, pbot, kind):
+    club, _ = await club_with_bot(session, "Barber", TOKEN_A)
+    club.business_type = kind
+    await session.flush()
+
+    await pbot.send(nav("brand", club.id))
+    assert "Вид:" not in pbot.texts()[-1]
+    await pbot.send(nav("brand_style", club.id, STYLES.index("tiles")))
+    await session.refresh(club)
+    assert business.style(club) == "minimal"
+    assert "постоянный" in pbot.answers()[-1].text or "нельзя" in pbot.answers()[-1].text
+    with pytest.raises(branding.BrandingError):
+        branding.set_style(club, "tiles")

@@ -172,7 +172,7 @@ async def create(
 ) -> tuple[PrizeOption, str]:
     await _lock_club(db, club)
     if len(await clubs.active_prizes(db, club)) >= MAX_SECTORS:
-        raise PrizeError(f"В клубе максимум {MAX_SECTORS} призов. Сначала выключите лишний.")
+        raise PrizeError(f"Можно не больше {MAX_SECTORS} призов. Сначала выключите лишний.")
     prize = await clubs.add_prize(db, club, title, weight, emoji, is_empty=is_empty, ttl_days=ttl_days)
     kind = "пустой сектор" if is_empty else f"приз, срок {ttl_days} дн."
     return prize, f"добавлен «{label(prize)}» ({kind}), шанс {weight}"

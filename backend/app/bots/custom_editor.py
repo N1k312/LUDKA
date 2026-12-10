@@ -79,11 +79,17 @@ def menu_view(club: Club, bot_id: int) -> tuple[str, InlineKeyboardMarkup]:
             if has_draft else "Изменения попадают в черновик: гости увидят их после публикации.")
     preview = InlineKeyboardButton(
         text="👁 Предпросмотр", web_app=WebAppInfo(url=f"{get_settings().webapp_url_for(bot_id)}&preview=1"))
-    rows = [
-        [button("🌄 Фон", BACKGROUND), button("🎯 Цвет кнопок", f"{COLOR}accent")],
-        [button("⭕ Обод колеса", f"{COLOR}rim"), button("🔤 Шрифт", FONTS)],
-        [button("🖼 Картинки игр", IMAGES), preview],
-    ]
+    if custom.minimal(club):  # «Минимализм»: фон и обод постоянные — только то, что видно гостю
+        rows = [
+            [button("🎯 Цвет кнопок", f"{COLOR}accent"), button("🔤 Шрифт", FONTS)],
+            [button("🖼 Картинки игр", IMAGES), preview],
+        ]
+    else:
+        rows = [
+            [button("🌄 Фон", BACKGROUND), button("🎯 Цвет кнопок", f"{COLOR}accent")],
+            [button("⭕ Обод колеса", f"{COLOR}rim"), button("🔤 Шрифт", FONTS)],
+            [button("🖼 Картинки игр", IMAGES), preview],
+        ]
     if has_draft:
         rows.append([button("✅ Опубликовать", PUBLISH), button("✖️ Отменить черновик", DISCARD)])
     rows.append([button("⬅️ Оформление", BRANDING_MENU)])
@@ -108,7 +114,7 @@ async def leave_input(message: Message, state: FSMContext, role: Role) -> None:
 @router.callback_query(F.data.startswith(PREFIX), CannotCustomize())
 async def denied(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
-    await callback.answer("Своё оформление может менять только суперадмин клуба", show_alert=True)
+    await callback.answer("Своё оформление может менять только суперадмин", show_alert=True)
 
 
 # --- Экраны ----------------------------------------------------------------------------------
@@ -134,19 +140,24 @@ async def ask_background(callback: CallbackQuery, state: FSMContext) -> None:
 
 
 @router.callback_query(F.data.startswith(COLOR))
-async def ask_color(callback: CallbackQuery, state: FSMContext) -> None:
+async def ask_color(callback: CallbackQuery, club: Club, state: FSMContext) -> None:
     key = callback.data.removeprefix(COLOR)
     if key not in custom.COLORS:
         await callback.answer("Кнопка устарела", show_alert=True)
         return
     await state.set_state(CustomEdit.color)
     await state.set_data({"key": key})
-    hint = ("Он важнее палитры. Тёмный цвет не подойдёт: кнопки сольются с фоном."
-            if key == "accent" else "Любой цвет: это кольцо вокруг колеса.")
+    if key != "accent":
+        hint = "Любой цвет: это кольцо вокруг колеса."
+    elif custom.minimal(club):
+        hint = "Он заменит белый цвет кнопок. Тёмный цвет не подойдёт: кнопки сольются с чёрным фоном."
+    else:
+        hint = "Он важнее палитры. Тёмный цвет не подойдёт: кнопки сольются с фоном."
+    reset = "🗑 Вернуть белый" if custom.minimal(club) and key == "accent" else "🗑 Вернуть из палитры"
     await edit_or_answer(
         callback,
         f"🎯 <b>{custom.COLORS[key]}</b>\n\nОтправьте цвет, например <code>#ff4d00</code>. {hint}\n/cancel — отменить.",
-        kb([button("🗑 Вернуть из палитры", f"{REMOVE}{key}")], BACK),
+        kb([button(reset, f"{REMOVE}{key}")], BACK),
     )
 
 
@@ -164,7 +175,7 @@ async def show_images(callback: CallbackQuery, club: Club, state: FSMContext) ->
     await state.clear()
     current = custom.editing(club)
     rows = [[button(f"{'✅' if current.get(key) else '▫️'} {title}", f"{IMAGE}{key}")]
-            for key, (title, _) in custom.IMAGES.items()]
+            for key, (title, _) in custom.images_for(club).items()]
     await edit_or_answer(
         callback, "🖼 <b>Картинки игр</b>\n\n✅ — своя, ▫️ — стандартная. Лучше всего PNG с прозрачным фоном, "
                   "отправленный файлом: фото Telegram прозрачность не сохраняет.", kb(*rows, BACK))

@@ -91,7 +91,7 @@ async def test_platform_owner_has_full_panel_in_any_club_without_staff_record(se
 async def test_superadmin_panel_can_add_admins_but_not_superadmin(bot_a):
     [reply] = await bot_a.send(message_update("/admin", user_id=SUPER_A))
 
-    assert "суперадмин клуба" in reply.text
+    assert "Ваша роль: суперадмин" in reply.text and "Админ-панель клуба" in reply.text
     assert STAFF_BUTTON in buttons(reply) and ADD_ADMIN_BUTTON not in buttons(reply)  # добавление — внутри
     assert SUPERADMIN_BUTTON not in buttons(reply)
 

@@ -89,15 +89,15 @@ async def connect_bot(db: AsyncSession, club: Club, token: str) -> ClubBot:
     me = await bot.get_me()
     if me.id == platform_bot_id():
         # Иначе вебхук бота платформы переставится на /tg/<id>, и пульт перестанет работать.
-        raise BotSetupError("Это токен бота платформы. Для клуба нужен отдельный бот из @BotFather")
+        raise BotSetupError("Это токен бота платформы. Для заведения нужен отдельный бот из @BotFather")
 
     existing = await db.get(ClubBot, me.id)
     if existing is not None and existing.club_id != club.id:
-        raise BotSetupError(f"Бот @{me.username} уже подключён к другому клубу")
+        raise BotSetupError(f"Бот @{me.username} уже подключён к другому заведению")
 
     current = await db.scalar(select(ClubBot).where(ClubBot.club_id == club.id))
     if current is not None and current.bot_id != me.id:
-        raise BotSetupError(f"У клуба уже подключён другой бот: @{current.username}")
+        raise BotSetupError(f"У заведения уже подключён другой бот: @{current.username}")
 
     club_bot = existing or ClubBot(bot_id=me.id, club_id=club.id)
     club_bot.username = me.username or ""

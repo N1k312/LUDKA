@@ -61,7 +61,7 @@ async def test_bot_cannot_be_connected_to_second_club(session, telegram):
     club_b = await make_club(session, "Б")
     await connect_bot(session, club_a, TOKEN)
 
-    with pytest.raises(BotSetupError, match="другому клубу"):
+    with pytest.raises(BotSetupError, match="другому заведению"):
         await connect_bot(session, club_b, TOKEN)
 
 

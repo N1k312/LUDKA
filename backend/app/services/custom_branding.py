@@ -13,7 +13,7 @@
 import re
 
 from app.models import Club
-from app.services import branding, images
+from app.services import branding, business, images
 from app.services.branding import BrandingError
 
 BASE_BG = "#090a10"
@@ -26,6 +26,20 @@ IMAGES: dict[str, tuple[str, int]] = {
     "case": ("Кейс", 640),
     "hub": ("Центр колеса", 256),
 }
+# В «Минимализме» (барбершоп, кофейня) фон и обод постоянные, кейс показан подарком, а игры —
+# списком со значками: эти настройки там ни на что не влияют, и в боте их не показываем.
+MINIMAL_IMAGES = ("cup", "hub")
+
+
+def minimal(club: Club) -> bool:
+    return business.style(club) == "minimal"
+
+
+def images_for(club: Club) -> dict[str, tuple[str, int]]:
+    """Картинки, которые видны гостю в виде этого заведения."""
+    return {k: v for k, v in IMAGES.items() if k in MINIMAL_IMAGES} if minimal(club) else IMAGES
+
+
 BG_IMAGE = "bg_image"
 BG_SIDE = 1600
 IMAGE_KEYS = (BG_IMAGE, *IMAGES)
@@ -214,11 +228,16 @@ def summary(club: Club) -> list[str]:
         background = v["bg_color"] + (f" → {v['bg_color2']}" if v.get("bg_color2") else "")
     else:
         background = "стандартный"
-    count = sum(1 for key in IMAGES if v.get(key))
+    images = images_for(club)
+    count = sum(1 for key in images if v.get(key))
+    font = f"Шрифт: {FONTS.get(v.get('font'), 'стандартный')}"
+    pictures = f"Картинки игр: {count} из {len(images)}"
+    if minimal(club):
+        return [f"Цвет кнопок: {v.get('accent') or 'белый'}", font, pictures]
     return [
         f"Фон: {background}",
         f"Цвет кнопок: {v.get('accent') or 'из палитры'}",
         f"Обод колеса: {v.get('rim') or 'из палитры'}",
-        f"Шрифт: {FONTS.get(v.get('font'), 'стандартный')}",
-        f"Картинки игр: {count} из {len(IMAGES)}",
+        font,
+        pictures,
     ]

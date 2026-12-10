@@ -51,7 +51,7 @@ async def test_staff_changes_everything(session, client, club_bot, who):
 
     [menu] = await bot.send(text(BRAND_BUTTON, who))
     labels = [b.text for row in menu.reply_markup.inline_keyboard for b in row]
-    assert labels[:4] == ["🎨 Палитра", "🖼 Логотип", "🏷 Префикс кодов", "↩️ Сбросить"]
+    assert labels[:5] == ["🧩 Вид", "🎨 Палитра", "🖼 Логотип", "🏷 Префикс кодов", "↩️ Сбросить"]
     assert ("✨ Своё оформление" in labels) == (who == SUPER)  # админу — только простые настройки
 
     await bot.send(press(PALETTES, who))
@@ -177,7 +177,7 @@ async def test_platform_owner_is_notified_about_club_change(session, club_bot, p
     _, bot = club_bot
     await bot.send(press(f"{PALETTE}neon"))
     notes = [m for m in bot.telegram.of(methods.SendMessage) if m.chat_id == OWNER]
-    assert len(notes) == 1 and "изменил оформление" in notes[0].text and "Неон" in notes[0].text
+    assert len(notes) == 1 and "изменило оформление" in notes[0].text and "Неон" in notes[0].text
 
 
 async def test_stale_button_answers(club_bot):

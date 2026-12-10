@@ -132,7 +132,8 @@ async def me(ctx: Context, db: Db, x_preview: Annotated[str | None, Header()] = 
     await db.commit()  # game_configs мог дописать недостающие настройки
     return {
         "games": games,
-        "club": {"name": ctx.club.name, "timezone": ctx.club.timezone, "words": business.words(ctx.club)},
+        "club": {"name": ctx.club.name, "timezone": ctx.club.timezone, "words": business.words(ctx.club),
+                 "style": business.style(ctx.club)},
         "guest": {
             "first_name": ctx.user.first_name,
             "registered": registered,

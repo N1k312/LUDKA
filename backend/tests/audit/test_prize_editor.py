@@ -173,7 +173,7 @@ async def test_sector_limit(session, telegram, client):
     await bot.send(press(ADD))
 
     [answer] = telegram.of(methods.AnswerCallbackQuery)
-    assert answer.show_alert and "максимум" in answer.text
+    assert answer.show_alert and "не больше" in answer.text
 
 
 async def test_menu_button_leaves_input(session, telegram, client):

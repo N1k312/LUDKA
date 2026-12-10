@@ -1,16 +1,19 @@
 // Колесо фортуны на SVG. Результат приходит с сервера, колесо лишь докручивается до него.
 // Цвет сектора — редкость приза; обод и точка в центре — из оформления клуба.
 // В покое колесо медленно вращается (кроме режима «уменьшить движение»).
+// «Минимализм»: приглушённые цвета редкости, тусклые огоньки по ободу, стрелка щёлкает
+// на каждом секторе, выигравший сектор мигает.
 
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Sector } from "./api";
 import { PrizeIcon } from "./Icon";
-import { RARITY_FILL, rarityOf } from "./rarity";
+import { MUTED_FILL, RARITY_FILL, rarityOf } from "./rarity";
 import { tick as soundTick } from "./sound";
 import { haptic, reducedMotion } from "./telegram";
 
 const RADIUS = 100;
 const IDLE_DEG_PER_SEC = 4;
+const MINIMAL_BULBS = 18;
 
 export interface WheelColors {
   wheel: string[];
@@ -61,10 +64,17 @@ interface Props {
   hubImage?: string | null;
   /** Медленное вращение в покое. */
   idle?: boolean;
+  /** Вид «Минимализм». */
+  minimal?: boolean;
 }
 
-export const Wheel = forwardRef<WheelHandle, Props>(function Wheel({ sectors, colors, hubImage, idle = true }, ref) {
+export const Wheel = forwardRef<WheelHandle, Props>(function Wheel(
+  { sectors, colors, hubImage, idle = true, minimal = false },
+  ref,
+) {
   const groupRef = useRef<SVGGElement>(null);
+  const pointerRef = useRef<SVGGElement>(null);
+  const [winner, setWinner] = useState<number | null>(null);
   const rotation = useRef(0);
   const spinning = useRef(false);
   const step = 360 / Math.max(sectors.length, 1);
@@ -94,9 +104,19 @@ export const Wheel = forwardRef<WheelHandle, Props>(function Wheel({ sectors, co
     return Math.floor(angle / step);
   };
 
+  /** Стрелка отклоняется на секторе и возвращается — как язычок настоящего колеса. */
+  const flick = () => {
+    const p = pointerRef.current;
+    if (!minimal || !p) return;
+    p.classList.remove("wheel-flick");
+    void p.getBoundingClientRect(); // перезапуск CSS-анимации
+    p.classList.add("wheel-flick");
+  };
+
   useImperativeHandle(ref, () => ({
     spinTo(sectorId: number) {
       spinning.current = true;
+      setWinner(null);
       const calm = reducedMotion();
       const duration = calm ? 1500 : 5200;
       const turns = calm ? 1 : 6;
@@ -121,11 +141,14 @@ export const Wheel = forwardRef<WheelHandle, Props>(function Wheel({ sectors, co
             lastSector = s;
             haptic.tick();
             soundTick();
+            flick();
           }
           if (t < 1) requestAnimationFrame(frame);
           else {
             spinning.current = false;
-            resolve();
+            if (!minimal || calm) return resolve();
+            setWinner(target); // выигравший сектор мигает, потом окно выигрыша
+            setTimeout(resolve, 700);
           }
         };
         requestAnimationFrame(frame);
@@ -134,16 +157,18 @@ export const Wheel = forwardRef<WheelHandle, Props>(function Wheel({ sectors, co
   }));
 
   return (
-    <svg className="wheel" viewBox="-112 -118 224 230" role="img" aria-label="Колесо фортуны">
-      <circle r={RADIUS + 8} fill={colors.rim} />
+    <svg className={`wheel ${minimal ? "wheel-minimal" : ""}`} viewBox="-112 -118 224 230" role="img"
+      aria-label="Колесо фортуны">
+      <circle r={RADIUS + 8} fill={minimal ? "#1c1c1e" : colors.rim} />
       <g ref={groupRef}>
         {sectors.map((s, i) => {
           const center = i * step;
-          const fill = RARITY_FILL[rarityOf(s)][i % 2];
+          const fill = (minimal ? MUTED_FILL : RARITY_FILL)[rarityOf(s)][i % 2];
           const lines = wrap(s.title);
           return (
             <g key={s.id}>
-              <path d={sectorPath(center, step)} fill={fill} stroke="#0f111a" strokeWidth="1.6" />
+              <path d={sectorPath(center, step)} fill={fill} stroke={minimal ? "#000" : "#0f111a"} strokeWidth="1.6"
+                className={winner === i ? "wheel-win" : undefined} />
               <g transform={`rotate(${center})`}>
                 {s.image_url ? (
                   <image href={s.image_url} x={-10} y={-94} width={20} height={20} preserveAspectRatio="xMidYMid meet" />
@@ -162,11 +187,16 @@ export const Wheel = forwardRef<WheelHandle, Props>(function Wheel({ sectors, co
           );
         })}
       </g>
-      {Array.from({ length: sectors.length }, (_, i) => {
-        const [x, y] = point(i * step + step / 2, RADIUS + 4);
-        return <circle key={i} cx={x} cy={y} r={2} className="wheel-bulb" />;
-      })}
-      <circle r={16} className="wheel-hub" style={{ stroke: "var(--accent)" }} />
+      {minimal
+        ? Array.from({ length: MINIMAL_BULBS }, (_, i) => {
+            const [x, y] = point((i * 360) / MINIMAL_BULBS, RADIUS + 4);
+            return <circle key={i} cx={x} cy={y} r={1.8} className={`wheel-led wheel-led-${i % 2}`} />;
+          })
+        : Array.from({ length: sectors.length }, (_, i) => {
+            const [x, y] = point(i * step + step / 2, RADIUS + 4);
+            return <circle key={i} cx={x} cy={y} r={2} className="wheel-bulb" />;
+          })}
+      <circle r={16} className="wheel-hub" style={minimal ? { fill: "#e5e5e7", stroke: "none" } : { stroke: "var(--accent)" }} />
       {hubImage ? (
         <>
           <clipPath id="wheel-hub-clip"><circle r={14} /></clipPath>
@@ -174,9 +204,11 @@ export const Wheel = forwardRef<WheelHandle, Props>(function Wheel({ sectors, co
             preserveAspectRatio="xMidYMid slice" />
         </>
       ) : (
-        <circle r={5} style={{ fill: "var(--accent)" }} />
+        <circle r={5} style={{ fill: minimal ? "#000" : "var(--accent)" }} />
       )}
-      <path d="M-10 -116 L10 -116 L0 -94 Z" className="wheel-pointer" />
+      <g ref={pointerRef} className="wheel-pointer-g">
+        <path d="M-10 -116 L10 -116 L0 -94 Z" className="wheel-pointer" />
+      </g>
     </svg>
   );
 });

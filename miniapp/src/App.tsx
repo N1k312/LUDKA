@@ -17,6 +17,7 @@ import {
   wordsOf,
 } from "./api";
 import { CaseGame, type CaseHandle } from "./CaseGame";
+import { GiftGame } from "./GiftGame";
 import { Confetti } from "./Confetti";
 import { Cups } from "./Cups";
 import { formatCountdown, formatDate, formatWaitShort } from "./format";
@@ -25,13 +26,14 @@ import { GameArt, Icon, Picture, type IconName } from "./Icon";
 import { GAME_META, RARITY_LABEL, rarityOf } from "./rarity";
 import { setSoundEnabled, soundEnabled, unlock as unlockSound } from "./sound";
 import { goFullscreen, haptic, inTelegram, tg } from "./telegram";
-import { applyBranding } from "./theme";
+import { MINIMAL_ACCENT, applyBranding } from "./theme";
 import { Wheel, type WheelHandle } from "./Wheel";
 
-type Tab = "games" | "prizes" | "rules";
+type Tab = "games" | "prizes" | "rules" | "qr";
 
 const params = new URLSearchParams(window.location.search);
-const initialTab: Tab = params.get("tab") === "prizes" ? "prizes" : params.get("tab") === "rules" ? "rules" : "games";
+const TABS: Tab[] = ["games", "prizes", "rules", "qr"];
+const initialTab: Tab = TABS.find((t) => t === params.get("tab")) ?? "games";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export function App() {
   const [me, setMe] = useState<Me | null>(null);
@@ -56,7 +58,7 @@ export function App() {
     load();
   }, [load]);
 
-  useEffect(() => applyBranding(me?.branding), [me?.branding]);
+  useEffect(() => applyBranding(me?.branding, me?.club.style), [me?.branding, me?.club.style]);
 
   // Системная кнопка «Назад»: из игры — в лобби, с других вкладок — к играм.
   useEffect(() => {
@@ -90,6 +92,9 @@ export function App() {
   // В предпросмотре смотрим игры без регистрации: играть в нём всё равно нельзя.
   const registered = me.guest.registered || Boolean(me.preview);
   const current = game ? me.games.find((g) => g.type === game) : undefined;
+  // «Минимализм» с игрой после визита (барбершоп): вкладка «Мой QR» вместо «Правил», правила — в ней.
+  const minimal = me.club.style === "minimal";
+  const qrTab = minimal && Boolean(me.visit?.required);
   const switchTab = (t: Tab) => {
     setTab(t);
     setGame(null);
@@ -121,7 +126,9 @@ export function App() {
         {tab === "games" && !registered && (
           <Registration me={me} onChanged={load} onShowRules={() => switchTab("rules")} />
         )}
-        {tab === "games" && registered && !current && <Lobby me={me} onOpen={setGame} />}
+        {tab === "games" && registered && !current && (
+          <Lobby me={me} minimal={minimal} onOpen={setGame} onShowQr={qrTab ? () => switchTab("qr") : undefined} />
+        )}
         {tab === "games" && registered && current && (
           <GameScreen
             key={current.type}
@@ -135,14 +142,19 @@ export function App() {
             onShowPrizes={() => switchTab("prizes")}
           />
         )}
-        {tab === "prizes" && <PrizesTab me={me} />}
+        {tab === "prizes" && <PrizesTab me={me} showQr={!qrTab} />}
         {tab === "rules" && <RulesTab />}
+        {tab === "qr" && <QrTab me={me} onShowRules={() => switchTab("rules")} />}
       </main>
 
       <nav className="tabs">
         <TabButton active={tab === "games"} onClick={() => switchTab("games")} icon="gamepad" label="Игры" />
-        <TabButton active={tab === "prizes"} onClick={() => switchTab("prizes")} icon="gift" label="Мои призы" />
-        <TabButton active={tab === "rules"} onClick={() => switchTab("rules")} icon="rules" label="Правила" />
+        <TabButton active={tab === "prizes"} onClick={() => switchTab("prizes")} icon="gift" label={minimal ? "Призы" : "Мои призы"} />
+        {qrTab ? (
+          <TabButton active={tab === "qr"} onClick={() => switchTab("qr")} icon="qr" label="Мой QR" />
+        ) : (
+          <TabButton active={tab === "rules"} onClick={() => switchTab("rules")} icon="rules" label="Правила" />
+        )}
       </nav>
     </Screen>
   );
@@ -152,7 +164,24 @@ export function App() {
 
 const CARD_IMAGE: Record<GameType, ImageKey> = { wheel: "card_wheel", cups: "card_cups", case: "card_case" };
 
-function Lobby({ me, onOpen }: { me: Me; onOpen: (game: GameType) => void }) {
+const LINE_ICON: Record<GameType, IconName> = { wheel: "wheel", cups: "cup", case: "gift" };
+
+/** В «Минимализме» кейс выглядит как подарок — и называется так же. */
+const gameTitle = (g: Game, minimal: boolean) => (minimal && g.type === "case" ? "Подарок" : g.title);
+const gameAction = (type: GameType, minimal: boolean) =>
+  minimal && type === "case" ? "Открыть подарок" : GAME_META[type].action;
+
+function Lobby({
+  me,
+  minimal,
+  onOpen,
+  onShowQr,
+}: {
+  me: Me;
+  minimal: boolean;
+  onOpen: (game: GameType) => void;
+  onShowQr?: () => void;
+}) {
   const games = me.games.filter((g) => g.enabled);
   const waiting = games.some((g) => g.next_play_at);
   const now = useNow(waiting ? 1000 : null);
@@ -166,6 +195,46 @@ function Lobby({ me, onOpen }: { me: Me; onOpen: (game: GameType) => void }) {
   }
   if (games.length === 0) return <Notice icon="tool" title="Игры сейчас выключены" />;
   const locked = visitLocked(me);
+  const open = (type: GameType) => {
+    haptic.impact("light");
+    onOpen(type);
+  };
+
+  if (minimal) {
+    const w = wordsOf(me.club.words);
+    const waits = games.map((g) => (g.next_play_at ? new Date(g.next_play_at).getTime() - now : 0));
+    const allWait = waits.every((ms) => ms > 0);
+    const [title, sub] = me.visit?.has_credit
+      ? ["У вас 1 попытка", me.visit.expires_at ? `до ${formatDate(me.visit.expires_at, me.club.timezone)}` : ""]
+      : locked
+        ? ["Игра откроется после визита", `Покажите свой QR ${w.staff}`]
+        : allWait
+          ? ["Следующая игра", `через ${formatWaitShort(Math.min(...waits))}`]
+          : ["Попытка ждёт вас", games.length > 1 ? "Выберите игру — попытка одна на все" : "Сыграйте и выиграйте приз"];
+    return (
+      <>
+        <div className="status-line">
+          <div className="status-title">{title}</div>
+          <div className="status-sub">{sub}</div>
+        </div>
+        {locked && onShowQr && me.visit?.qr ? (
+          <button className="button status-action" onClick={onShowQr}><Icon name="qr" size={18} /> Показать мой QR</button>
+        ) : (
+          locked && me.visit?.qr && <VisitCard me={me} qr={me.visit.qr} />
+        )}
+        <div className="game-list">
+          {games.map((g, i) => (
+            <button key={g.type} className="game-row" onClick={() => open(g.type)}>
+              <Icon name={LINE_ICON[g.type]} size={22} />
+              <span className="game-row-title">{gameTitle(g, true)}</span>
+              {!locked && !allWait && waits[i] > 0 && <span className="game-row-wait">{formatWaitShort(waits[i])}</span>}
+              <Icon name="chevron" size={18} className="game-row-chevron" />
+            </button>
+          ))}
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -190,11 +259,7 @@ function Lobby({ me, onOpen }: { me: Me; onOpen: (game: GameType) => void }) {
             <button
               key={g.type}
               className="game-card"
-              style={{ "--game": meta.color } as React.CSSProperties}
-              onClick={() => {
-                haptic.impact("light");
-                onOpen(g.type);
-              }}
+              onClick={() => open(g.type)}
             >
               <span className="game-art" aria-hidden="true"><Picture src={me.branding.custom?.images[CARD_IMAGE[g.type]]} size={56}
                   fallback={<GameArt type={g.type} size={38} />} /></span>
@@ -253,7 +318,8 @@ function GameScreen({
   onChanged: () => void;
   onShowPrizes: () => void;
 }) {
-  const meta = GAME_META[game.type];
+  const minimal = me.club.style === "minimal";
+  const action = gameAction(game.type, minimal);
   const wheelRef = useRef<WheelHandle>(null);
   const caseRef = useRef<CaseHandle>(null);
   const [prizes, setPrizes] = useState<Sector[] | null>(null);
@@ -265,8 +331,9 @@ function GameScreen({
   const now = useNow(nextAt ? 1000 : null);
   const b = me.branding;
   const custom = b.custom;
-  const accent = custom?.accent ?? b.accent;
-  const accentText = custom?.accent_text ?? "#ffffff";
+  // Цвет кнопки Telegram (MainButton) — как у кнопок на странице: в «Минимализме» белая с чёрным текстом.
+  const accent = custom?.accent ?? (minimal ? MINIMAL_ACCENT : b.accent);
+  const accentText = custom?.accent_text ?? (minimal ? "#000000" : "#ffffff");
 
   useEffect(() => {
     api.prizesOf(game.type).then(setPrizes, () => setPrizes([]));
@@ -329,14 +396,14 @@ function GameScreen({
       mb.showProgress();
     } else if (game.type !== "cups" && canPlay) {
       mb.hideProgress();
-      mb.setParams({ text: meta.action, is_visible: true, is_active: true, color: accent, text_color: accentText });
+      mb.setParams({ text: action, is_visible: true, is_active: true, color: accent, text_color: accentText });
     } else {
       mb.hideProgress();
       mb.hide();
     }
     mb.onClick(onClick);
     return () => mb.offClick(onClick);
-  }, [canPlay, busy, game.type, meta.action, accent, accentText]);
+  }, [canPlay, busy, game.type, action, accent, accentText]);
   useEffect(() => () => tg?.MainButton?.hide(), []);
 
   const close = () => {
@@ -348,7 +415,7 @@ function GameScreen({
   return (
     <div className="game-screen">
       {!inTelegram && <button className="back-link" onClick={onBack}><Icon name="back" size={16} /> Все игры</button>}
-      <h2>{game.title}</h2>
+      <h2>{gameTitle(game, minimal)}</h2>
       {game.type === "cups" && <p className="muted game-hint">Под одним из стаканчиков может быть приз. Выберите один.</p>}
 
       {!prizes ? (
@@ -364,6 +431,7 @@ function GameScreen({
               colors={custom?.rim ? { ...b, rim: custom.rim } : b}
               hubImage={custom?.images.hub}
               idle={!busy && !result}
+              minimal={minimal}
             />
           )}
           {game.type === "cups" && (
@@ -375,7 +443,11 @@ function GameScreen({
               onRevealed={finish}
             />
           )}
-          {game.type === "case" && <CaseGame key={round} ref={caseRef} prizes={prizes} caseImage={custom?.images.case} />}
+          {game.type === "case" && (minimal ? (
+            <GiftGame key={round} ref={caseRef} prizes={prizes} />
+          ) : (
+            <CaseGame key={round} ref={caseRef} prizes={prizes} caseImage={custom?.images.case} />
+          ))}
         </>
       )}
 
@@ -389,7 +461,7 @@ function GameScreen({
       ) : (
         !inTelegram && game.type !== "cups" && ready && (
           <button className="button button-spin" disabled={!canPlay} onClick={start}>
-            {busy ? "Играем…" : meta.action}
+            {busy ? "Играем…" : action}
           </button>
         )
       )}
@@ -399,6 +471,7 @@ function GameScreen({
         <ResultModal
           result={result}
           branding={b}
+          minimal={minimal}
           timeZone={me.club.timezone}
           onClose={close}
           onShowPrizes={() => {
@@ -414,12 +487,14 @@ function GameScreen({
 function ResultModal({
   result,
   branding,
+  minimal,
   timeZone,
   onClose,
   onShowPrizes,
 }: {
   result: SpinResult;
   branding: Branding;
+  minimal: boolean;
   timeZone: string;
   onClose: () => void;
   onShowPrizes: () => void;
@@ -432,7 +507,17 @@ function ResultModal({
   }
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      {code && <Confetti colors={level === "legendary" ? ["#ff3d5a", "#ffd166", "#ffffff"] : branding.wheel} />}
+      {code && (
+        <Confetti
+          colors={
+            level === "legendary"
+              ? ["#ff3d5a", "#ffd166", "#ffffff"]
+              : minimal
+                ? ["#e5e5e7", "#c9a45c", "#8e8e93"] // «Минимализм»: серебристые искры, цветные — только для очень редкого
+                : branding.wheel
+          }
+        />
+      )}
       <div className={`modal rarity-${level}`} onClick={(e) => e.stopPropagation()}>
         <div className="modal-icon">
           <Picture
@@ -570,7 +655,7 @@ function Registration({ me, onChanged, onShowRules }: { me: Me; onChanged: () =>
 
 // --- Мои призы и правила -------------------------------------------------------------
 
-function PrizesTab({ me }: { me: Me }) {
+function PrizesTab({ me, showQr }: { me: Me; showQr: boolean }) {
   const timeZone = me.club.timezone;
   const [prizes, setPrizes] = useState<Prize[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -588,7 +673,7 @@ function PrizesTab({ me }: { me: Me }) {
       </Notice>
     );
   }
-  const qr = me.visit?.qr;
+  const qr = showQr ? me.visit?.qr : null;
   return (
     <>
       {qr && prizes.some((p) => p.status === "active") && (
@@ -599,6 +684,33 @@ function PrizesTab({ me }: { me: Me }) {
         </section>
       )}
       <PrizeList prizes={prizes} timeZone={timeZone} />
+    </>
+  );
+}
+
+/** «Мой QR» (барбершоп в «Минимализме»): QR гостя для визита и призов, внизу — правила. */
+function QrTab({ me, onShowRules }: { me: Me; onShowRules: () => void }) {
+  const qr = me.visit?.qr;
+  return (
+    <>
+      <h2 className="page-title">Мой QR</h2>
+      {qr ? (
+        <section className="visit-card">
+          <QrImage value={qr} size={220} />
+          <div className="visit-title">Покажите {wordsOf(me.club.words).staff}</div>
+          <p className="visit-text">После визита откроется игра. По этому же QR выдают призы.</p>
+        </section>
+      ) : (
+        <Notice icon="lock" title="QR появится после регистрации" />
+      )}
+      <div className="list-caption">Информация</div>
+      <div className="list-group">
+        <button className="list-row" onClick={onShowRules}>
+          <Icon name="rules" size={20} />
+          <span>Правила акции</span>
+          <Icon name="chevron" size={18} className="game-row-chevron" />
+        </button>
+      </div>
     </>
   );
 }

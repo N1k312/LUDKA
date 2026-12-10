@@ -294,7 +294,9 @@ h2 {
   gap: 12px;
 }
 
+/* «Плитка» (решение владельца 2026-12-10): тёмные карточки с одним цветом — акцентом палитры. */
 .game-card {
+  --game: var(--accent);
   position: relative;
   display: flex;
   align-items: center;
@@ -304,7 +306,7 @@ h2 {
   border-radius: 24px;
   border: 1px solid var(--line);
   background:
-    radial-gradient(260px 140px at 0% 0%, color-mix(in srgb, var(--game) 30%, transparent), transparent 70%),
+    radial-gradient(260px 140px at 0% 0%, color-mix(in srgb, var(--game) 14%, transparent), transparent 70%),
     var(--bg2);
   text-align: left;
   cursor: pointer;
@@ -328,9 +330,9 @@ h2 {
   align-items: center;
   justify-content: center;
   font-size: 34px;
-  background: color-mix(in srgb, var(--game) 22%, var(--bg3));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--game) 45%, transparent),
-    0 10px 30px color-mix(in srgb, var(--game) 25%, transparent);
+  background: color-mix(in srgb, var(--game) 12%, var(--bg3));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--game) 30%, transparent),
+    0 10px 30px color-mix(in srgb, var(--game) 12%, transparent);
 }
 
 .game-main {
@@ -1098,4 +1100,378 @@ h2 {
   width: min(200px, 60vw);
   height: auto;
   padding: 0;
+}
+
+/* --- Вид «Минимализм» (барбершоп, кофейня): строгий, в духе iOS --------------------------
+   Чёрный фон, серые группы, тонкие линии, белые кнопки; без свечения и цветных подложек.
+   Включается атрибутом <html data-style="minimal"> (theme.ts). Игровой вид — без атрибута. */
+[data-style="minimal"] {
+  --bg: #000000;
+  --bg2: #1c1c1e;
+  --bg3: #2c2c2e;
+  --line: #38383a;
+  --text: #ffffff;
+  --hint: #8e8e93;
+  --radius: 12px;
+}
+
+[data-style="minimal"] body {
+  background: var(--bg);
+}
+
+[data-style="minimal"] h2 {
+  font-weight: 600;
+}
+
+[data-style="minimal"] .header {
+  padding: 12px 20px 4px;
+}
+
+[data-style="minimal"] .club-name {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+}
+
+[data-style="minimal"] .header > div {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-style="minimal"] .header-sub {
+  order: -1;
+}
+
+[data-style="minimal"] .icon-button {
+  border: 0;
+  background: none;
+  color: var(--hint);
+}
+
+[data-style="minimal"] .content {
+  padding: 8px 20px 120px;
+}
+
+[data-style="minimal"] .button {
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+[data-style="minimal"] .button-secondary {
+  background: var(--bg2);
+  color: var(--text);
+}
+
+.status-line {
+  margin: 18px 0 18px;
+}
+
+.status-title {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.status-sub {
+  margin-top: 2px;
+  color: var(--hint);
+  font-size: 14px;
+}
+
+.status-action {
+  margin-bottom: 18px;
+}
+
+.game-list {
+  border-top: 0.5px solid var(--line);
+}
+
+.game-row,
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 15px 2px;
+  border: 0;
+  border-bottom: 0.5px solid var(--line);
+  background: none;
+  color: var(--text);
+  font-size: 17px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.game-row:active,
+.list-row:active {
+  opacity: 0.6;
+}
+
+.game-row-title {
+  flex: 1;
+}
+
+.game-row-wait {
+  color: var(--hint);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-row-chevron {
+  color: #5a5a5e;
+}
+
+.page-title {
+  margin: 6px 0 16px;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+}
+
+.list-caption {
+  margin: 24px 0 6px 2px;
+  color: var(--hint);
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.list-group {
+  border-top: 0.5px solid var(--line);
+}
+
+.list-row span {
+  flex: 1;
+}
+
+[data-style="minimal"] .visit-card {
+  border-radius: 16px;
+  padding: 22px 18px;
+}
+
+[data-style="minimal"] .visit-card .qr {
+  width: min(220px, 62vw);
+}
+
+[data-style="minimal"] .visit-card .visit-title {
+  margin-top: 14px;
+}
+
+[data-style="minimal"] .prize,
+[data-style="minimal"] .step {
+  border-radius: 12px;
+  border-color: transparent;
+}
+
+[data-style="minimal"] .modal {
+  border-radius: 16px;
+  background: var(--bg2);
+  box-shadow: none;
+}
+
+[data-style="minimal"] .status-active {
+  box-shadow: none;
+}
+
+/* Нижнее меню: панель у края экрана, выбранная вкладка — серая подложка с белым значком. */
+[data-style="minimal"] .tabs {
+  bottom: 0;
+  width: min(100%, 480px);
+  padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
+  border: 0;
+  border-top: 0.5px solid #1c1c1e;
+  border-radius: 0;
+  background: rgba(0, 0, 0, 0.86);
+  box-shadow: none;
+}
+
+[data-style="minimal"] .tab {
+  font-size: 11px;
+  font-weight: 500;
+  color: #636366;
+  border-radius: 14px;
+}
+
+[data-style="minimal"] .tab-active {
+  color: #ffffff;
+  background: var(--bg3);
+}
+
+/* --- Игры в «Минимализме» (согласовано 2026-12-10): приглушённые цвета, мягкие анимации --- */
+.wheel-minimal {
+  filter: none;
+}
+
+[data-style="minimal"] .wheel-pointer {
+  fill: #ffffff;
+  stroke: #000000;
+  stroke-width: 1.2;
+}
+
+.wheel-pointer-g {
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+}
+
+.wheel-flick {
+  animation: wheel-flick 0.14s ease-out;
+}
+
+@keyframes wheel-flick {
+  40% { transform: rotate(-16deg); }
+}
+
+.wheel-led {
+  fill: #d8d8dc;
+  animation: wheel-led 1.8s steps(1) infinite;
+}
+
+.wheel-led-1 {
+  animation-delay: -0.9s;
+}
+
+@keyframes wheel-led {
+  0% { opacity: 0.6; }
+  50% { opacity: 0.15; }
+}
+
+.wheel-win {
+  animation: wheel-win 0.22s ease-in-out 3 alternate;
+}
+
+@keyframes wheel-win {
+  to { opacity: 0.55; }
+}
+
+[data-style="minimal"] .wheel-label {
+  stroke: none;
+  fill: #f2f2f4;
+}
+
+/* Цвета редкости в «Минимализме» — приглушённые (подписи, рамки, лучи подарка). */
+[data-style="minimal"] {
+  --r-legendary: #e0767b;
+  --r-rare: #6f9be0;
+  --r-common: #6cc495;
+  --r-empty: #8e8e93;
+}
+
+/* «Подарок»: коробка трясётся, крышка отлетает, приз выпрыгивает. */
+.gift {
+  position: relative;
+  width: 100%;
+  height: 250px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  margin: 10px 0 6px;
+}
+
+.gift-box {
+  position: relative;
+  width: 160px;
+  overflow: visible;
+  transform-origin: 50% 100%;
+  z-index: 2;
+}
+
+.gift-shake .gift-box {
+  animation: gift-shake 0.22s linear 4;
+}
+
+@keyframes gift-shake {
+  20% { transform: rotate(-4deg); }
+  40% { transform: rotate(5deg); }
+  60% { transform: rotate(-7deg); }
+  80% { transform: rotate(8deg); }
+}
+
+.gift-lid {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  transition: transform 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 0.6s;
+}
+
+.gift-open .gift-lid {
+  transform: translate(44px, -96px) rotate(28deg);
+  opacity: 0;
+}
+
+.gift-prize {
+  position: absolute;
+  bottom: 40px;
+  left: 50%;
+  min-width: 120px;
+  max-width: 70%;
+  padding: 12px 14px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 15px;
+  text-align: center;
+  transform: translate(-50%, 40px) scale(0.6);
+  opacity: 0;
+  transition: transform 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) 0.2s, opacity 0.3s 0.2s;
+  z-index: 1;
+}
+
+.gift-open .gift-prize {
+  transform: translate(-50%, -70px) scale(1);
+  opacity: 1;
+  z-index: 3;
+}
+
+.gift-rays {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 300px;
+  height: 300px;
+  margin-left: -150px;
+  fill: var(--r);
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+
+.gift-open .gift-rays {
+  opacity: 0.1;
+  animation: gift-rays 9s linear infinite;
+}
+
+@keyframes gift-rays {
+  to { transform: rotate(360deg); }
+}
+
+.gift-spark {
+  position: absolute;
+  left: 50%;
+  bottom: 130px;
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.gift-spark-0 { background: var(--r); }
+.gift-spark-1 { background: #e5e5e7; }
+.gift-spark-2 { background: #c9a45c; }
+
+.gift-open .gift-spark {
+  animation: gift-spark 1s cubic-bezier(0.1, 0.8, 0.3, 1) forwards;
+}
+
+@keyframes gift-spark {
+  0% { opacity: 0.85; transform: translate(0, 0); }
+  60% { opacity: 0.85; }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)); }
+}
+
+/* Стаканчики в «Минимализме» — бордовые, в тон подарку. */
+[data-style="minimal"] .cup-body {
+  --cup: #8e2a2f;
+}
+
+[data-style="minimal"] .cup-prize {
+  box-shadow: none;
 }

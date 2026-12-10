@@ -18,6 +18,14 @@ export const RARITY_FILL: Record<Rarity, [string, string]> = {
   empty: ["#2b2f42", "#363b52"],
 };
 
+/** Вид «Минимализм»: те же цвета редкости, но глубже и приглушённее (согласовано 2026-12-10). */
+export const MUTED_FILL: Record<Rarity, [string, string]> = {
+  legendary: ["#7a2328", "#8a282e"],
+  rare: ["#1e3a6e", "#24457f"],
+  common: ["#1d5236", "#23603f"],
+  empty: ["#1c1c1e", "#262628"],
+};
+
 export const rarityOf = (s: Pick<Sector, "rarity" | "is_empty">): Rarity => s.rarity ?? (s.is_empty ? "empty" : "common");
 
 // Картинки игр — в Icon.tsx (GameArt), без эмодзи.

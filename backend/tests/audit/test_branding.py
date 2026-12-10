@@ -101,7 +101,7 @@ async def test_club_prefix_in_new_codes_and_bare_input(session, telegram, client
 
 async def test_platform_branding_flow(session, pbot, media, client):
     club = await clubs.create_club(session, "Arena")
-    await pbot.send(nav("club", club.id))
+    await pbot.send(nav("more", club.id))  # «🎨 Оформление» — в «⚙️ Ещё»
     assert any(b.text == "🎨 Оформление" for row in pbot.telegram.of(methods.EditMessageText)[-1]
                .reply_markup.inline_keyboard for b in row)
 
