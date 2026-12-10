@@ -18,6 +18,8 @@ ALLOWED_UPDATES = ["message", "callback_query"]
 GUEST_COMMANDS = [
     BotCommand(command="start", description="Начать"),
     BotCommand(command="rules", description="Правила акции"),
+    BotCommand(command="privacy", description="Мои данные"),
+    BotCommand(command="forget", description="Удалить мои данные"),
 ]
 STAFF_COMMANDS = [*GUEST_COMMANDS, BotCommand(command="admin", description="Админ-панель")]
 

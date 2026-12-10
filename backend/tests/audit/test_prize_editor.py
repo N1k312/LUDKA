@@ -21,6 +21,7 @@ from app.bots.prize_editor import (
 )
 from app.models import ClubStaff, Guest, PrizeCode, PrizeOption, StaffRole
 from app.services import clubs, prizes
+from app.services.business import after_visit
 from tests.audit.conftest import BOT_A, OWNER, TOKEN_A, TOKEN_B, api, club_with_bot, nav, say
 from tests.botkit import BotClient, callback_update, message_update
 
@@ -225,7 +226,7 @@ async def test_last_real_prize_cannot_be_disabled(session, telegram, client):
 async def test_disable_keeps_issued_code_and_row(session, telegram, client):
     club, bot, rows = await setup(session, telegram, client, (("Приз", 1, False), ("Другой", 0, False),
                                                               ("Запас", 1, False)))
-    session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)))
+    session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"))
     await session.flush()
     spin = (await client.post("/api/spin", headers=api(TOKEN_A, BOT_A, GUEST))).json()
     code = await session.scalar(select(PrizeCode).where(PrizeCode.code == spin["code"]["code"]))
@@ -360,3 +361,17 @@ async def test_pult_cannot_disable_last_sector(session, pbot):
 
     await session.refresh(only)
     assert only.active is True
+
+
+async def test_platform_owner_gets_only_important_changes(session, telegram, client, platform_on):
+    """В пульт: выключение приза и лимит — да; включение игры — нет."""
+    club, bot, rows = await setup(session, telegram, client)
+
+    def notes(sent):
+        return [m for m in sent if getattr(m, "chat_id", None) == OWNER]
+
+    assert not notes(await bot.send(press("pz:on:cups")))  # включить стаканчики
+    sent = await bot.send(press(f"{OFF_YES}{rows[0].id}"))
+    assert len(notes(sent)) == 1 and "изменило игры и призы" in notes(sent)[0].text
+    if not after_visit(club):
+        assert len(notes(await bot.send(press(f"pz:cd:{24 * 3600}")))) == 1

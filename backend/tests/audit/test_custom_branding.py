@@ -182,7 +182,7 @@ async def test_preview_does_not_let_play(session, client, arena):
     club, _, _ = arena
     r = await client.post("/api/play/cups", headers={**api(TOKEN_A, BOT_A, SUPER), "X-Preview": "1"}, json={"choice": 0})
     assert r.status_code == 403
-    session.add(Guest(club_id=club.id, telegram_id=SUPER, phone="+77010000000", consent_at=datetime.now(UTC)))
+    session.add(Guest(club_id=club.id, telegram_id=SUPER, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"))
     await session.flush()
     r = await client.post("/api/play/cups", headers={**api(TOKEN_A, BOT_A, SUPER), "X-Preview": "1"}, json={"choice": 0})
     assert r.status_code == 409 and await session.scalar(select(Play)) is None  # игра выключена
@@ -325,13 +325,12 @@ async def test_resets(session, arena):
     assert club.branding == {"code_prefix": "CA"} and list(folder.glob("*.webp")) == []
 
 
-async def test_owner_is_notified_on_publish(arena, platform_on):
+async def test_publish_does_not_bother_platform_owner(arena, platform_on):
+    """В пульт — только важное: публикация своего оформления владельцу платформы не присылается."""
     _, bot, _ = arena
     await bot.send(press(f"{FONT}play"))
-    assert not [m for m in bot.telegram.of(methods.SendMessage) if m.chat_id == OWNER]  # черновик — без уведомлений
     await bot.send(press(PUBLISH))
-    [note] = [m for m in bot.telegram.of(methods.SendMessage) if m.chat_id == OWNER]
-    assert "изменило оформление" in note.text
+    assert not [m for m in bot.telegram.of(methods.SendMessage) if m.chat_id == OWNER]
 
 
 async def test_other_club_is_untouched(session, arena):
@@ -360,7 +359,7 @@ def test_cleanup_keeps_logo_and_prize_pictures(media):
 async def test_prize_picture_is_shown_everywhere_and_can_be_removed(session, client, arena):
     club, bot, folder = arena
     [prize] = await clubs.active_prizes(session, club)
-    session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)))
+    session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"))
     await session.flush()
 
     await bot.send(press(f"{PRIZE_IMAGE}{prize.id}"))

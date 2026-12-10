@@ -160,13 +160,17 @@ async def card_view(db: AsyncSession, club: Club, prize: PrizeOption) -> tuple[s
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-async def notify_platform(club: Club, role: Role, user: User, change: str, what: str = "призы") -> None:
-    """Сообщает владельцу платформы в пульт о правке клуба. Сбой не отменяет сохранённое."""
+async def notify_platform(club: Club, role: Role, user: User, change: str) -> None:
+    """Сообщает владельцу платформы в пульт о важной правке заведения. Сбой не отменяет сохранённое.
+
+    Только то, что влияет на выдачу призов: призы (новый, выключен, название, шанс, срок промокода)
+    и лимит игр. Об оформлении, картинках и включении игр не сообщаем (решение владельца 2026-12-10).
+    """
     bot = platform_bot()
     if bot is None or role == Role.PLATFORM_OWNER:
         return
     who = Person(user.id, user.first_name, user.username).title()
-    text = (f"{'🎨' if what == 'оформление' else '🎁'} Заведение {html.bold(html.quote(club.name))} изменило {what}\n"
+    text = (f"🎁 Заведение {html.bold(html.quote(club.name))} изменило игры и призы\n"
             f"Кто: {html.quote(who)}\nЧто: {html.quote(change)}")
     for owner_id in get_settings().owner_ids:
         with suppress(Exception):  # владелец мог ещё не писать пульту
@@ -351,7 +355,7 @@ async def save_image(message: Message, club: Club, db: AsyncSession, state: FSMC
     prize_service.drop_image(club, old)
     text, markup = await card_view(db, club, prize)
     await message.answer(f"✅ Сохранено.\n\n{text}", reply_markup=markup)
-    await notify_platform(club, role, message.from_user, change)
+    # Картинка приза — оформление: владельцу платформы не сообщаем (только о важном).
 
 
 @router.message(PrizeEdit.image, *INPUT)
@@ -371,7 +375,6 @@ async def delete_image(callback: CallbackQuery, club: Club, db: AsyncSession, st
     prize_service.drop_image(club, old)
     text, markup = await card_view(db, club, prize)
     await edit_or_answer(callback, f"✅ Картинка убрана.\n\n{text}", markup)
-    await notify_platform(club, role, callback.from_user, change)
 
 
 # --- Выключение ------------------------------------------------------------------------------
@@ -517,8 +520,7 @@ async def toggle_game(callback: CallbackQuery, club: Club, db: AsyncSession, rol
     await db.commit()
     text, markup = await games_view(db, club)
     await edit_or_answer(callback, text, markup)
-    state_word = "включена" if config.enabled else "выключена"
-    await notify_platform(club, role, callback.from_user, f"игра «{GAME_TITLES[game]}» {state_word}")
+    # Владельцу платформы не сообщаем: хотя бы одна игра всегда остаётся включённой.
 
 
 @router.callback_query(F.data.startswith(GAME_LIMIT))

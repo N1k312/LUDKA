@@ -32,7 +32,7 @@ async def setup(session, telegram, client, enable=(GameType.CUPS, GameType.CASE)
     for game in enable:
         await clubs.set_game_enabled(session, club, game, True)
     session.add_all([
-        Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)),
+        Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"),
         ClubStaff(club_id=club.id, telegram_id=SUPER, role=StaffRole.OWNER),
         ClubStaff(club_id=club.id, telegram_id=ADMIN, role=StaffRole.ADMIN),
     ])
@@ -257,7 +257,7 @@ async def test_limit_applies_after_it_is_shortened(session, telegram, client):
 async def test_limits_of_two_clubs_are_independent(session, telegram, client):
     await setup(session, telegram, client)
     other, _ = await club_with_bot(session, "Другой", TOKEN_B)
-    session.add(Guest(club_id=other.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)))
+    session.add(Guest(club_id=other.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"))
     await session.flush()
 
     assert (await client.post("/api/play/wheel", headers=h())).status_code == 200
@@ -279,7 +279,7 @@ async def test_two_games_at_once_give_one_play(engine):
         await clubs.add_prize(db, club, "Приз", 1, "🎁")
         for game in GameType:
             await clubs.set_game_enabled(db, club, game, True)
-        guest = Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC))
+        guest = Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player")
         db.add(guest)
         await db.flush()
         club_id, guest_id = club.id, guest.id

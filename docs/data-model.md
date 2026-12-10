@@ -9,10 +9,11 @@
 | `clubs` | id | name, timezone (`Asia/Almaty`), **business_type** (`club` / `coffee` / `barber` — тип заведения, см. ниже), **status** (`active` / `disabled` — доступ отключён владельцем платформы), `rules_text`, `branding` (JSONB), **cooldown_seconds** (лимит — один на все игры, по умолчанию 604800), **cooldown_reset_at** (сброс ожидания всем: игры до этого момента в лимит не считаются) |
 | `club_bots` | **bot_id** (Telegram id бота) | club_id UNIQUE (один бот на клуб), `token_encrypted` (Fernet), `webhook_secret`, status |
 | `club_staff` | id | club_id, telegram_id, role `owner` (= суперадмин клуба) / `admin`, first_name, username. UNIQUE (club_id, telegram_id); частичный UNIQUE «один owner на клуб» |
-| `guests` | id | club_id, telegram_id, username, first_name, phone (`+цифры`), consent_at. UNIQUE (club_id, telegram_id), (club_id, phone), (club_id, id) |
+| `guests` | id | club_id, telegram_id, username, first_name, phone (`+цифры`), club_login (логин в системе ПК-клуба, до 32 символов; `Profile.club_login`), consent_at. UNIQUE (club_id, telegram_id), (club_id, phone), (club_id, id) |
 | `games_config` | (club_id, game_type) | game_type `wheel` / `cups` / `case`; enabled. У нового клуба включено только колесо |
 | `prize_options` | id | club_id, title (список один на все игры), emoji, weight ≥ 0, is_empty, ttl_days, position, `image` (файл картинки приза), **active** (удаление = выключение) |
 | `plays` | id | club_id, guest_id, prize_option_id, played_at |
+| `guest_waits` | (club_id, key) | ожидание гостя, удалившего данные (`/forget`): key — HMAC от (заведение, Telegram id) на `ENCRYPTION_KEY`, until — когда можно играть; ни номера, ни id. `wheel.next_spin_at` смотрит сюда, если у гостя нет игр; «Сбросить ожидание всем» действует и на эти записи. Истёкшие стираются при следующем `/forget`. Логика — `services/forget.py` |
 | `play_credits` | id | попытки за визит (барбершоп): club_id, guest_id (составной FK на гостя), granted_by (telegram_id сотрудника), granted_at, expires_at (+14 дней), used_at, play_id (составной FK на игру). Логика — `services/visits.py` |
 | `prize_codes` | **code** (UNIQUE на платформе) | club_id, guest_id, prize_option_id, play_id, title (копия на момент выдачи), expires_at, redeemed_at, redeemed_by (telegram_id) |
 | `redemption_log` | id | club_id, code (без FK — пишутся и несуществующие), admin_id, action `check`/`redeem`, result |

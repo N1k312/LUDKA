@@ -121,7 +121,7 @@ async def test_f02_platform_onboarding_to_first_redemption(session, telegram, cl
 async def test_f03_subscription_lifecycle(session, telegram, client, pbot):
     """Подписка продлевается сама; не заплатил — владелец отключает доступ в пульте и может вернуть."""
     club, _ = await club_with_bot(session, "Arena", TOKEN_A)
-    session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)))
+    session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"))
     sub = await session.get(Subscription, club.id)
     h = api(TOKEN_A, BOT_A, GUEST)
 
@@ -153,7 +153,7 @@ async def test_f03_subscription_lifecycle(session, telegram, client, pbot):
 
 async def test_f04_cooldown_set_from_platform_applies(session, telegram, client, pbot):
     club, _ = await club_with_bot(session, "Arena", TOKEN_A)
-    session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)))
+    session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"))
     h = api(TOKEN_A, BOT_A, GUEST)
 
     await pbot.send(nav("cooldown", club.id, 60))
@@ -172,7 +172,7 @@ async def test_f04_cooldown_set_from_platform_applies(session, telegram, client,
 
 async def test_f05_code_expiry_everywhere(session, telegram, client):
     club, club_bot = await club_with_bot(session, "Arena", TOKEN_A)
-    session.add_all([Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)),
+    session.add_all([Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"),
                      ClubStaff(club_id=club.id, telegram_id=ADMIN, role=StaffRole.ADMIN)])
     h = api(TOKEN_A, BOT_A, GUEST)
     code = (await client.post("/api/spin", headers=h)).json()["code"]["code"]
@@ -237,7 +237,7 @@ async def test_f08_two_clubs_same_person(session, telegram, client):
 async def test_f09_staff_lifecycle(session, telegram, client):
     club, club_bot = await club_with_bot(session, "Arena", TOKEN_A)
     session.add(ClubStaff(club_id=club.id, telegram_id=SUPER, role=StaffRole.OWNER))
-    session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)))
+    session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"))
     code = (await client.post("/api/spin", headers=api(TOKEN_A, BOT_A, GUEST))).json()["code"]["code"]
     bot = BotClient(client, telegram, club_bot)
 

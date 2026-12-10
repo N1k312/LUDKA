@@ -50,12 +50,14 @@ ROOT = Path(__file__).resolve().parents[3]
 GUEST, OTHER_GUEST, ADMIN, SUPER, STRANGER = 555, 556, 1001, 1002, 4242
 ENDPOINTS = [("GET", "/api/me"), ("GET", "/api/wheel"), ("POST", "/api/spin"), ("POST", "/api/consent"),
              ("GET", "/api/games/wheel"), ("GET", "/api/games/cups"), ("POST", "/api/play/case"),
-             ("GET", "/api/prizes"), ("GET", "/api/rules")]
+             ("GET", "/api/prizes"), ("GET", "/api/rules"), ("GET", "/api/privacy"), ("POST", "/api/forget"), ("POST", "/api/login"),
+             ("GET", "/api/admin/me"), ("POST", "/api/admin/scan"), ("POST", "/api/admin/redeem"),
+             ("GET", "/api/admin/guests/1"), ("POST", "/api/admin/guests/1/visit"), ("GET", "/api/admin/today")]
 
 
 async def guest_with_code(session, club) -> PrizeCode:
     option = await session.scalar(select(PrizeOption).where(PrizeOption.club_id == club.id))
-    guest = Guest(club_id=club.id, telegram_id=GUEST, phone="+77010001285", consent_at=datetime.now(UTC),
+    guest = Guest(club_id=club.id, telegram_id=GUEST, phone="+77010001285", consent_at=datetime.now(UTC), club_login="player",
                   first_name="<b>Аня</b>", username="anya")
     session.add(guest)
     await session.flush()
@@ -175,7 +177,7 @@ async def test_s04_stranger_cannot_use_platform_bot(session, pbot, action, arg):
 async def test_s05_client_cannot_choose_prize_or_club(session, telegram, client):
     club, _ = await club_with_bot(session, "А", TOKEN_A, prizes=(("Джекпот", 0, False), ("Пусто", 1, True)))
     other, _ = await club_with_bot(session, "Б", TOKEN_B, prizes=(("Чужой приз", 1, False),))
-    session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)))
+    session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"))
     await session.flush()
     jackpot = await session.scalar(select(PrizeOption).where(PrizeOption.title == "Джекпот"))
 
@@ -215,6 +217,8 @@ async def test_s07_html_in_names_is_escaped(session, telegram, client):
     sent = []
     sent += await bot.send(message_update("/start", user_id=OTHER_GUEST))
     sent += await bot.send(message_update("/rules", user_id=OTHER_GUEST))
+    sent += await bot.send(message_update("/privacy", user_id=OTHER_GUEST))
+    sent += await bot.send(message_update("/forget", user_id=OTHER_GUEST))
     sent += await bot.send(message_update("GG-7K3M9Q", user_id=ADMIN))
 
     for m in sent:

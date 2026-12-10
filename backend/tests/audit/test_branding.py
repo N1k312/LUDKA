@@ -85,7 +85,7 @@ def test_normalize_with_club_prefix(raw, prefix, expected):
 async def test_club_prefix_in_new_codes_and_bare_input(session, telegram, client):
     club, club_bot = await club_with_bot(session, "Arena", TOKEN_A)
     branding.set_code_prefix(club, "CA")
-    session.add_all([Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)),
+    session.add_all([Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"),
                      ClubStaff(club_id=club.id, telegram_id=ADMIN, role=StaffRole.ADMIN)])
     await session.flush()
 
@@ -144,11 +144,12 @@ async def test_me_returns_branding(session, telegram, client):
     me = (await client.get("/api/me", headers=api(TOKEN_A, BOT_A, GUEST))).json()
 
     assert me["branding"]["palette"] == "gold" and me["branding"]["customized"] is True
-    assert me["guest"] == {"first_name": "Гость", "registered": False, "has_phone": False, "has_consent": False}
+    assert me["guest"] == {"first_name": "Гость", "registered": False, "has_phone": False, "has_consent": False,
+                           "login_required": True, "club_login": None}
 
 
 async def test_registration_from_miniapp(session, telegram, client):
-    """Согласие — через API (гость создаётся сам), номер — контактом в бот; бот сразу приветствует."""
+    """Согласие — через API (гость создаётся сам), номер — контактом в бот; ПК-клуб — ещё логин через API."""
     club, club_bot = await club_with_bot(session, "Arena", TOKEN_A)
     h = api(TOKEN_A, BOT_A, GUEST)
 
@@ -158,8 +159,12 @@ async def test_registration_from_miniapp(session, telegram, client):
     me = (await client.get("/api/me", headers=h)).json()
 
     assert r.status_code == 200 and r.json()["registered"] is False
-    assert me["guest"]["registered"] is True
-    assert "Добро пожаловать" in replies[-1].text  # без повторной просьбы принять правила
+    assert me["guest"]["registered"] is False and me["guest"]["has_phone"] and me["guest"]["has_consent"]
+    assert "логин в системе клуба" in replies[-1].text  # без повторной просьбы принять правила
+    assert (await client.post("/api/spin", headers=h)).status_code == 403  # без логина не играть
+
+    login = await client.post("/api/login", headers=h, json={"login": "  nikita   77 "})
+    assert login.json() == {"club_login": "nikita 77", "registered": True}
     assert (await client.post("/api/spin", headers=h)).status_code == 200
 
 
@@ -176,7 +181,7 @@ async def test_welcome_buttons_and_rules_callback(session, telegram, client):
     club, club_bot = await club_with_bot(session, "Arena", TOKEN_A, rules="Раз в неделю")
     # Свои тексты и надпись колеса из старых настроек больше не действуют.
     club.branding = {"hub_label": "CA", "texts": {"welcome": "Старый текст", "win": "w", "lose": "l"}}
-    session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)))
+    session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"))
     await session.flush()
     bot = BotClient(client, telegram, club_bot)
 
@@ -238,7 +243,7 @@ async def test_platform_has_no_banner_button(session, pbot, media):
 async def admin_setup(session, telegram, client):
     club, club_bot = await club_with_bot(session, "Arena", TOKEN_A)
     session.add_all([
-        Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)),
+        Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"),
         ClubStaff(club_id=club.id, telegram_id=ADMIN, role=StaffRole.ADMIN, first_name="Аня", username="anya"),
         ClubStaff(club_id=club.id, telegram_id=OTHER_ADMIN, role=StaffRole.ADMIN, first_name="Боря"),
     ])

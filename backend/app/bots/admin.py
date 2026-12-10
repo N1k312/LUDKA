@@ -35,7 +35,7 @@ from app.config import get_settings
 from app.models import Club, ClubStaff, ClubStatus, RedemptionResult, StaffRole
 from app.bots.handlers import play_keyboard
 from app.services import guest_list, stats, visits
-from app.services.business import after_visit, profile_of
+from app.services.business import after_visit, club_login, profile_of
 from app.services.guests import is_registered
 from app.services.redemption import FAILED_WINDOW, Outcome, check_code, normalize_code, redeem_code
 from app.services.wheel import GAME_ICONS
@@ -168,6 +168,7 @@ def describe(
     details = (
         f"Приз: {html.bold(html.quote(title))}\n"
         f"Гость: {who}, телефон {mask_phone(guest.phone)}\n"
+        + (f"Логин в клубе: {html.code(html.quote(guest.club_login))}\n" if guest.club_login else "") +
         f"Выдан: {local_datetime(prize.created_at, club)}\n"
         f"Действует до: {local_datetime(prize.expires_at, club)}"
     )
@@ -249,9 +250,9 @@ async def _check_and_reply(message: Message, club: Club, db: AsyncSession, raw: 
 # «ANDREW» — это имя, а не код.
 
 
-def guest_button(row: guest_list.GuestRow, page: int) -> InlineKeyboardButton:
+def guest_button(row: guest_list.GuestRow, page: int, club: Club | None = None) -> InlineKeyboardButton:
     g = row.guest
-    icon, _ = guest_list.status(g)
+    icon, _ = guest_list.status(g, club)
     name = g.first_name or (f"@{g.username}" if g.username else f"id {g.telegram_id}")
     extra = f" · 🎮{row.spins}" + (f" · 🎁{row.active_codes}" if row.active_codes else "")
     return InlineKeyboardButton(text=f"{icon} {name}{extra}"[:60], callback_data=f"{GUEST_CARD}{g.id}:{page}")
@@ -265,12 +266,13 @@ async def guests_view(db: AsyncSession, club: Club, number: int) -> tuple[str, I
         f"🙋 <b>Гости</b> {profile_of(club).genitive} {html.quote(club.name)}\n\n"
         f"Всего: {s['total']} · регистрация завершена: {s['registered']} · "
         f"с активными призами: {s['with_prizes']}\n\n"
-        "✅ — зарегистрирован, 📱 — нет номера, 📜 — правила не приняты. 🎮 — игр,🎁 — активных призов.\n"
+        "✅ — зарегистрирован, 📱 — нет номера, 📜 — правила не приняты"
+        + (", 🔑 — нет логина в клубе" if club_login(club) else "") + ". 🎮 — игр,🎁 — активных призов.\n"
         "Нажмите на гостя, чтобы открыть карточку."
     )
     if not rows:
         text += "\n\nГостей пока нет."
-    buttons = [[guest_button(r, number)] for r in rows]
+    buttons = [[guest_button(r, number, club)] for r in rows]
     nav = []
     if number > 0:
         nav.append(InlineKeyboardButton(text="◀️", callback_data=f"{GUESTS_PAGE}{number - 1}"))
@@ -286,7 +288,7 @@ async def guests_view(db: AsyncSession, club: Club, number: int) -> tuple[str, I
 
 def card_text(club: Club, c: guest_list.GuestCard) -> str:
     g = c.row.guest
-    icon, label = guest_list.status(g)
+    icon, label = guest_list.status(g, club)
     name = html.quote(g.first_name or "Гость")
     if g.username:
         name += f" (@{html.quote(g.username)})"
@@ -301,6 +303,8 @@ def card_text(club: Club, c: guest_list.GuestCard) -> str:
         "",
         f"Статус: {icon} {label}",
         f"Телефон: {guest_list.masked_phone(g)}",
+        *([f"Логин в клубе: {html.code(html.quote(g.club_login)) if g.club_login else '— не указан'}"]
+          if club_login(club) else []),
         f"Telegram id: <code>{g.telegram_id}</code>",
         f"Впервые написал боту: {local_datetime(g.created_at, club)}",
         f"Правила приняты: {local_datetime(g.consent_at, club) if g.consent_at else '—'}",
@@ -373,7 +377,7 @@ async def guest_search(message: Message, club: Club, db: AsyncSession, state: FS
     if not rows:
         await message.answer("Никого не нашлось. Нажмите «🙋 Гости», чтобы открыть список.")
         return
-    buttons = [[guest_button(r, 0)] for r in rows]
+    buttons = [[guest_button(r, 0, club)] for r in rows]
     note = f"\nПоказаны первые {guest_list.SEARCH_LIMIT} — уточните запрос." if more else ""
     await message.answer(f"🔎 Найдено: {len(rows)}{'+' if more else ''}{note}",
                          reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))

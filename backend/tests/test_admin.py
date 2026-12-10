@@ -50,7 +50,7 @@ async def give_code(db: AsyncSession, club: Club, option: PrizeOption, code: str
     guest = await db.scalar(select(Guest).where(Guest.club_id == club.id, Guest.telegram_id == GUEST_ID))
     if guest is None:
         guest = Guest(club_id=club.id, telegram_id=GUEST_ID, first_name="Аня", username="anya",
-                      phone="+77010001285", consent_at=datetime.now(UTC))
+                      phone="+77010001285", consent_at=datetime.now(UTC), club_login="player")
         db.add(guest)
         await db.flush()
     now = datetime.now(UTC)

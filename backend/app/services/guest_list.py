@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Club, Guest, Play, PlayCredit, PrizeCode
 from app.services import clubs
 from app.services.codes import CodeStatus, code_status
-from app.services.guests import is_registered
+from app.services.guests import is_registered, needs_login
 from app.services import visits
 from app.services.business import after_visit
 from app.services.wheel import next_spin_at
@@ -42,8 +42,10 @@ class GuestCard:
     credit: PlayCredit | None = None
 
 
-def status(guest: Guest) -> tuple[str, str]:
-    """(значок, подпись) статуса регистрации."""
+def status(guest: Guest, club: Club | None = None) -> tuple[str, str]:
+    """(значок, подпись) статуса регистрации. club — чтобы учесть логин в системе ПК-клуба."""
+    if is_registered(guest) and club is not None and needs_login(club, guest):
+        return "🔑", "нет логина в клубе"
     if is_registered(guest):
         return "✅", "регистрация завершена"
     if guest.phone is None:
@@ -106,7 +108,7 @@ def _escape_like(text: str) -> str:
 
 
 async def search(db: AsyncSession, club: Club, text: str) -> tuple[list[GuestRow], bool]:
-    """Поиск по имени, @username или последним цифрам телефона. (гости, есть ли ещё)."""
+    """Поиск по имени, @username, логину в клубе или последним цифрам телефона. (гости, есть ли ещё)."""
     text = text.strip()
     digits = "".join(ch for ch in text if ch.isdigit())
     if digits and len(digits) == len(text.replace("+", "").replace(" ", "").replace("-", "")):
@@ -115,7 +117,8 @@ async def search(db: AsyncSession, club: Club, text: str) -> tuple[list[GuestRow
         condition = Guest.phone.like(f"%{_escape_like(digits)}", escape="\\")
     else:
         needle = f"%{_escape_like(text.lstrip('@'))}%"
-        condition = or_(Guest.first_name.ilike(needle, escape="\\"), Guest.username.ilike(needle, escape="\\"))
+        condition = or_(Guest.first_name.ilike(needle, escape="\\"), Guest.username.ilike(needle, escape="\\"),
+                        Guest.club_login.ilike(f"%{_escape_like(text)}%", escape="\\"))
     result = _to_rows(await db.execute(_rows_query(club).where(condition).limit(SEARCH_LIMIT + 1)))
     return result[:SEARCH_LIMIT], len(result) > SEARCH_LIMIT
 

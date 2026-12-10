@@ -19,7 +19,7 @@ async def setup(session, telegram, client):
     session.add_all([
         ClubStaff(club_id=club.id, telegram_id=SUPER, role=StaffRole.OWNER),
         ClubStaff(club_id=club.id, telegram_id=ADMIN, role=StaffRole.ADMIN),
-        Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)),
+        Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"),
     ])
     await session.flush()
     return club, BotClient(client, telegram, club_bot)

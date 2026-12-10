@@ -7,7 +7,7 @@ import type { GameType, Sector } from "./api";
 export type IconName =
   | "gamepad" | "gift" | "rules" | "volume" | "mute" | "offline" | "lock" | "alert" | "pause"
   | "tool" | "clock" | "back" | "qr" | "check" | "phone" | "x" | "trophy" | "retry"
-  | "wheel" | "cup" | "box" | "chevron";
+  | "wheel" | "cup" | "box" | "chevron" | "more" | "shield" | "trash" | "scan" | "briefcase";
 
 const PATHS: Record<IconName, ReactNode> = {
   gamepad: (
@@ -119,6 +119,37 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   chevron: <path d="m9 6 6 6-6 6" />,
+  more: (
+    <>
+      <circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    </>
+  ),
+  shield: (
+    <>
+      <path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6z" />
+      <path d="m9 12 2 2 4-4" />
+    </>
+  ),
+  trash: (
+    <>
+      <path d="M4 7h16M10 11v6M14 11v6" />
+      <path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3" />
+    </>
+  ),
+  scan: (
+    <>
+      <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" />
+      <path d="M4 12h16" />
+    </>
+  ),
+  briefcase: (
+    <>
+      <rect x="3" y="7" width="18" height="13" rx="2" />
+      <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18" />
+    </>
+  ),
   retry: (
     <>
       <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />

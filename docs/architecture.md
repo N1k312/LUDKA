@@ -30,10 +30,11 @@ backup: pg_dump + картинки → BACKUP_DIR раз в сутки
 | `backend/app/routes/telegram.py` | `POST /tg/{bot_id}` — вебхуки ботов клубов |
 | `backend/app/routes/platform.py` | `POST /tg/platform` — вебхук бота платформы (объявлен раньше `/tg/{bot_id}`) |
 | `backend/app/routes/miniapp.py` | API Mini App (таблица ниже) |
+| `backend/app/routes/staff_api.py` | API админ-панели в Mini App `/api/admin/*` (таблица ниже) |
 | `backend/app/bots/` | боты клубов: гость (`handlers.py`), админ-панель (`admin.py`), игры и призы клуба (`prize_editor.py`), настройка (`setup.py`), реестр (`registry.py`) |
 | `backend/app/platform_bot/` | бот платформы (пульт): заведения и их тип, бот, игры, призы, подписка, правила, QR, оформление, сброс данных |
 | `backend/app/services/` | бизнес-логика без Telegram: игры (`wheel.py`), призы и редкость (`prizes.py`), типы заведений (`business.py`), игра после визита (`visits.py`), коды, погашение, роли, подписка, оформление, гости, статистика |
-| `miniapp/src/` | React + Vite + TypeScript, всегда тёмный интерфейс: лобби игр, колесо, стаканчики, кейс, «игра после визита» с QR гостя, призы, правила, регистрация, сканер (промокоды и QR гостя) |
+| `miniapp/src/` | React + Vite + TypeScript, всегда тёмный интерфейс: лобби игр, колесо, стаканчики, кейс, «игра после визита» с QR гостя, призы, «Ещё» (правила, мои данные, удаление), регистрация, вкладка «Админ» для сотрудников (касса, «Сегодня»), сканер для кнопки бота |
 | `deploy/` | Caddy, образ web, compose для рабочего запуска, скрипт бэкапа |
 
 ### API Mini App (`/api`)
@@ -47,6 +48,24 @@ backup: pg_dump + картинки → BACKUP_DIR раз в сутки
 | `GET /wheel`, `POST /spin` | старые адреса колеса (= `/games/wheel`, `/play/wheel`) |
 | `GET /prizes` | мои промокоды со статусами |
 | `GET /rules` | правила акции и `words` типа заведения |
+| `GET /privacy` | «Мои данные»: разделы `{title, text}` — тот же текст, что `/privacy` в боте (`services/forget.py::privacy_sections`) |
+| `POST /forget` | гость удаляет свои данные (как `/forget` в боте); `{"deleted": bool}` |
+| `POST /login` `{login}` | логин гостя в системе ПК-клуба (шаг регистрации и смена в «Ещё»); 2–32 символа, иначе 422; без номера — 403; не ПК-клуб — 422. `/me` → `guest.login_required`, `guest.club_login`; пока логина нет, `registered: false` и играть нельзя (403) |
+
+`/me` отдаёт ещё `staff` — `{role, title}` сотруднику этого заведения (вкладка «Админ»), гостю `null`.
+
+### API админ-панели (`/api/admin`, `routes/staff_api.py`)
+
+Тот же вход, что у гостя, плюс роль в этом заведении (`role_in_club`): не сотрудник — 403 `forbidden`. Логика — те же сервисы, что у админ-панели в боте.
+
+| Метод | Что |
+| --- | --- |
+| `GET /admin/me` | роль, `after_visit` |
+| `POST /admin/scan` `{text}` | промокод → проверка (`kind: "code"`, `result`: `valid`, `redeemed`, `already_redeemed`, `expired`, `not_found`, `rate_limited`; гость — имя и `…1285`); QR гостя `VISIT-…` → экран гостя (`kind: "guest"`: попытка, до 5 призов к погашению). QR гостя не у барбершопа — 422, чужой или подделанный — 404 |
+| `POST /admin/redeem` `{code}` | погасить (commit, потом сообщение гостю «Приз получен») |
+| `GET /admin/guests/{id}` | экран гостя (только своего заведения, иначе 404) |
+| `POST /admin/guests/{id}/visit` | отметить визит (барбершоп; повтор — 409 с причиной) |
+| `GET /admin/today` | «Сегодня»: игры, призы, погашено, новые гости, кто гасил; у барбершопа — визиты, по мастерам, повторные гости |
 
 `game` — `wheel`, `cups` или `case`; другое значение — 422.
 

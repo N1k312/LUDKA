@@ -54,6 +54,7 @@ async def register(bot: BotClient, phone: str = "+7 701 000 00 00", user_id: int
     await bot.send(message_update("/start desk", user_id=user_id))
     await bot.send(contact_update(phone, contact_user_id=user_id, user_id=user_id))
     await bot.send(consent_update(user_id=user_id))
+    await bot.send(message_update("player_1", user_id=user_id))  # логин в системе ПК-клуба
 
 
 # --- Нормализация номера -------------------------------------------------------
@@ -99,11 +100,19 @@ async def test_own_contact_registers_in_one_step(session, bot_a):
     [ask] = await bot_a.send(message_update("/start"))
     assert "Отправляя номер, вы соглашаетесь с правилами" in ask.text and "/rules" in ask.text
 
-    saved, welcome = await bot_a.send(contact_update("77010000000", contact_user_id=GUEST_ID))
+    saved, ask_login = await bot_a.send(contact_update("77010000000", contact_user_id=GUEST_ID))
 
     guest = await get_guest(session, bot_a.club_bot.club_id)
     assert guest.phone == "+77010000000" and guest.consent_at is not None
     assert isinstance(saved.reply_markup, ReplyKeyboardRemove)
+    # ПК-клуб: последний шаг — логин в системе клуба.
+    assert "логин в системе клуба" in ask_login.text
+    assert "логина в системе клуба" in ask.text  # и в согласии сказано, что его соберут
+
+    bad = await bot_a.send(message_update("x"))
+    assert "от 2 до 32" in bad[0].text
+    done, welcome = await bot_a.send(message_update("nikita_77"))
+    assert "nikita_77" in done.text and (await get_guest(session, bot_a.club_bot.club_id)).club_login == "nikita_77"
     assert "Добро пожаловать" in welcome.text
     assert welcome.reply_markup.inline_keyboard[0][0].text == "Играть"
 
@@ -143,6 +152,10 @@ async def test_phone_of_other_guest_in_same_club_rejected(session, bot_a):
 
 
 async def test_consent_completes_registration(session, bot_a):
+    """Кофейня (без логина): «Принимаю» превращает сообщение с правилами в приветствие."""
+    club = await session.get(Club, bot_a.club_bot.club_id)
+    club.business_type = "coffee"
+    await session.flush()
     await bot_a.send(message_update("/start"))
     await bot_a.send(contact_update("77010000000", contact_user_id=GUEST_ID))
 

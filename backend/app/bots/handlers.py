@@ -13,6 +13,8 @@ import re
 from html import unescape
 
 from aiogram import F, Router, html
+from contextlib import suppress
+
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from aiogram.types import (
@@ -29,17 +31,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models import Club, Guest
-from app.services.business import profile_of
+from app.services.business import after_visit, club_login, profile_of
+from app.services.forget import forget_guest, privacy_sections
 from app.services.guests import (
     PhoneTakenError,
     accept_consent,
     get_or_create_guest,
     is_registered,
+    needs_login,
+    set_login,
     set_phone,
 )
 
 CONSENT_CALLBACK = "consent:accept"
 RULES_CALLBACK = "guest:rules"
+FORGET_YES = "guest:forget:yes"
+FORGET_NO = "guest:forget:no"
 
 router = Router(name="guest")
 # Mini App и регистрация работают только в личном чате с ботом.
@@ -88,21 +95,42 @@ def rules_text(club: Club) -> str:
 TELEGRAM_TEXT_LIMIT = 4096
 
 
-def consent_note(club: Club) -> str:
+def agreement(club: Club) -> str:
+    """Суть согласия по закону РК о персональных данных (ст. 8): кто, какие данные, зачем, передача,
+    как отозвать. Полностью — /privacy (privacy_text)."""
     return (
-        "Нажимая «Принимаю», вы соглашаетесь с правилами акции и даёте согласие "
-        f"{profile_of(club).dative} {club_title(club)} на обработку номера телефона и данных Telegram "
-        "для проведения акции и выдачи призов."
+        f"даёте согласие {profile_of(club).dative} {club_title(club)} и оператору платформы игр, который "
+        f"работает по его поручению, на сбор и обработку номера телефона, {login_words(club)}имени и данных "
+        "Telegram, истории игр и призов — для проведения акции и выдачи призов, в том числе на передачу через "
+        "сервисы Telegram и Cloudflare, серверы которых могут быть за рубежом. Приз выбирается "
+        "автоматически, случайно. Подробнее — /privacy. Отозвать согласие и удалить данные — /forget."
     )
+
+
+def login_words(club: Club) -> str:
+    return "логина в системе клуба, " if club_login(club) else ""
+
+
+LOGIN_ASK = (
+    "Последний шаг: напишите сообщением ваш <b>логин в системе клуба</b> — под ним вы садитесь "
+    "за компьютер. По нему администратор начислит выигранные часы.\n\nНапример: <code>nikita_77</code>"
+)
+
+
+def consent_note(club: Club) -> str:
+    return f"Нажимая «Принимаю», вы соглашаетесь с правилами акции и {agreement(club)}"
 
 
 def share_note(club: Club) -> str:
     """Согласие одним шагом с номером: гость видит его до нажатия «Поделиться номером»."""
-    return (
-        "Отправляя номер, вы соглашаетесь с правилами акции (команда /rules) и даёте согласие "
-        f"{profile_of(club).dative} {club_title(club)} на обработку номера телефона и данных Telegram "
-        "для проведения акции и выдачи призов."
-    )
+    return f"Отправляя номер, вы соглашаетесь с правилами акции (команда /rules) и {agreement(club)}"
+
+
+def privacy_text(club: Club) -> str:
+    """Как обрабатываются данные гостя — /privacy (тот же текст — в Mini App, «Мои данные»)."""
+    parts = [f"<b>Ваши данные</b> · {html.quote(club.name)}"]
+    parts += [f"<b>{title}.</b> {html.quote(text)}" for title, text in privacy_sections(club, "Команда /forget")]
+    return "\n\n".join(parts)
 
 
 def consent_text(club: Club) -> str:
@@ -126,7 +154,7 @@ def welcome_text(club: Club) -> str:
 
 
 async def continue_registration(message: Message, club: Club, guest: Guest) -> None:
-    """Показывает гостю следующий шаг: номер → согласие → игра."""
+    """Показывает гостю следующий шаг: номер → согласие → (ПК-клуб) логин → игра."""
     if guest.phone is None:
         profile = profile_of(club)
         await message.answer(
@@ -146,6 +174,8 @@ async def continue_registration(message: Message, club: Club, guest: Guest) -> N
             # Длинные правила — отдельным сообщением, иначе Telegram не примет текст.
             await message.answer(rules_text(club))
             await message.answer(consent_note(club), reply_markup=consent_keyboard())
+    elif needs_login(club, guest):
+        await message.answer(LOGIN_ASK)
     else:
         await message.answer(welcome_text(club), reply_markup=play_keyboard(message.bot.id))
 
@@ -198,6 +228,9 @@ async def consent(callback: CallbackQuery, club: Club, db: AsyncSession) -> None
     await accept_consent(db, guest)
     await db.commit()  # согласие сохраняется, даже если Telegram не примет правку сообщения
     await callback.answer("Готово!")
+    if needs_login(club, guest):
+        await callback.message.answer(LOGIN_ASK)
+        return
     # Сообщение с согласием превращается в приветствие (одно сообщение вместо двух).
     text, markup = welcome_text(club), play_keyboard(callback.bot.id)
     try:
@@ -218,10 +251,66 @@ async def rules_button(callback: CallbackQuery, club: Club) -> None:
     await callback.message.answer(rules_text(club))
 
 
+@router.message(Command("privacy"))
+async def privacy(message: Message, club: Club) -> None:
+    await message.answer(privacy_text(club))
+
+
+def forget_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="Да, удалить", callback_data=FORGET_YES),
+        InlineKeyboardButton(text="Нет", callback_data=FORGET_NO),
+    ]])
+
+
+@router.message(Command("forget"))
+async def forget_ask(message: Message, club: Club) -> None:
+    """Отзыв согласия: сначала вопрос — удаление необратимо."""
+    wait = "" if after_visit(club) else (
+        " Если до следующей игры оставалось время, ожидание сохранится — без номера и имени.")
+    await message.answer(
+        f"Удалить ваши данные в {club_title(club)}?\n\n"
+        "Удалятся номер телефона, игры, призы и промокоды — в том числе ещё не полученные. "
+        f"Вернуть их будет нельзя.{wait} Чтобы снова участвовать, достаточно нажать /start.",
+        reply_markup=forget_keyboard(),
+    )
+
+
+@router.callback_query(F.data == FORGET_NO)
+async def forget_no(callback: CallbackQuery) -> None:
+    await callback.answer()
+    with suppress(TelegramBadRequest):
+        await callback.message.edit_text("Хорошо, данные остаются.")
+
+
+@router.callback_query(F.data == FORGET_YES)
+async def forget_yes(callback: CallbackQuery, club: Club, db: AsyncSession) -> None:
+    deleted = await forget_guest(db, club, callback.from_user.id)
+    await db.commit()  # сначала база, потом Telegram
+    await callback.answer()
+    text = ("Готово: ваши данные удалены, согласие отозвано. Из резервных копий они исчезнут в течение "
+            "14 дней. Чтобы снова участвовать — /start." if deleted else "Данных о вас здесь нет.")
+    try:
+        await callback.message.edit_text(text)
+    except TelegramBadRequest:
+        await callback.message.answer(text)
+
+
 @router.message()
 async def fallback(message: Message, club: Club, db: AsyncSession) -> None:
     guest = await get_or_create_guest(db, club, message.from_user)
-    if is_registered(guest):
+    if is_registered(guest) and needs_login(club, guest) and message.text:
+        # ПК-клуб: ждём логин — любое сообщение после регистрации и есть логин.
+        try:
+            login = await set_login(db, guest, message.text)
+        except ValueError as e:
+            await message.answer(f"{e}. Напишите логин ещё раз.")
+            return
+        await db.commit()
+        await message.answer(f"Логин сохранён: <b>{html.quote(login)}</b>. Изменить его можно в игре: «Ещё».")
+        await message.answer(welcome_text(club), reply_markup=play_keyboard(message.bot.id))
+        return
+    if is_registered(guest) and not needs_login(club, guest):
         await message.answer(f"Нажмите «Играть», чтобы открыть игры {profile_of(club).genitive}.",
                              reply_markup=play_keyboard(message.bot.id))
     else:

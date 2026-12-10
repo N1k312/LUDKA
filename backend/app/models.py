@@ -204,6 +204,8 @@ class Guest(Base):
     username: Mapped[str | None] = mapped_column(String(64))
     first_name: Mapped[str | None] = mapped_column(String(128))
     phone: Mapped[str | None] = mapped_column(String(32))
+    # Логин в системе заведения (ПК-клуб) — по нему админ начисляет выигранные часы.
+    club_login: Mapped[str | None] = mapped_column(String(32))
     consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = created_at_column()
 
@@ -291,6 +293,21 @@ class PlayCredit(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     play_id: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class GuestWait(Base):
+    """Ожидание гостя, удалившего свои данные (/forget), — чтобы удаление не обходило лимит игр.
+
+    Ни номера, ни имени, ни Telegram id: только HMAC от (клуб, Telegram id) и время, до которого
+    ждать. Запись стирается, когда время прошло.
+    """
+
+    __tablename__ = "guest_waits"
+
+    club_id: Mapped[int] = mapped_column(BigInteger, club_fk(), primary_key=True)
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = created_at_column()
 
 
 # --- Промокоды ------------------------------------------------------------

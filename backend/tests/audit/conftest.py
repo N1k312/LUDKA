@@ -89,6 +89,7 @@ async def register(bot: BotClient, user_id: int, phone: str) -> None:
     await bot.send(message_update("/start desk", user_id=user_id))
     await bot.send(contact_update(phone, contact_user_id=user_id, user_id=user_id))
     await bot.send(callback_update(CONSENT_CALLBACK, user_id=user_id))
+    await bot.send(message_update("player_1", user_id=user_id))  # логин в системе ПК-клуба (у других — просто текст)
 
 
 def api(token: str, bot_id: int, user_id: int) -> dict:

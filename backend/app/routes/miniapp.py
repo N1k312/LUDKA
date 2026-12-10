@@ -27,10 +27,11 @@ from app.crypto import decrypt
 from app.db import get_session
 from app.models import MAX_BIGINT, BotStatus, Club, ClubBot, GameType, Guest, PrizeCode, PrizeOption
 from app.services.codes import code_status
+from app.services.forget import forget_guest, privacy_sections
 from app.services import branding, business, clubs, custom_branding, visits
-from app.services.guests import accept_consent, get_or_create_guest, is_registered
+from app.services.guests import accept_consent, can_play, get_or_create_guest, is_registered, set_login
 from app.services.prizes import image_url, rarity
-from app.services.staff import can_customize_branding, role_in_club
+from app.services.staff import ROLE_TITLES, can_customize_branding, role_in_club
 from app.services.wheel import (
     CUPS_COUNT,
     GAME_TITLES,
@@ -123,8 +124,9 @@ async def games_json(db: AsyncSession, ctx: MiniAppContext, registered: bool, pr
 @router.get("/me")
 async def me(ctx: Context, db: Db, x_preview: Annotated[str | None, Header()] = None) -> dict:
     # Предпросмотр черновика оформления — только тем, кто может его менять; остальным флаг не действует.
-    preview = x_preview == "1" and can_customize_branding(await role_in_club(db, ctx.club, ctx.user.id))
-    registered = ctx.guest is not None and is_registered(ctx.guest)
+    role = await role_in_club(db, ctx.club, ctx.user.id)
+    preview = x_preview == "1" and can_customize_branding(role)
+    registered = ctx.guest is not None and can_play(ctx.club, ctx.guest)
     config = await wheel_config(db, ctx.club.id)
     wait_until = await next_spin_at(db, ctx.guest, ctx.club) if registered else None
     games = await games_json(db, ctx, registered, preview)
@@ -140,6 +142,9 @@ async def me(ctx: Context, db: Db, x_preview: Annotated[str | None, Header()] = 
             # Шаги регистрации для экрана в Mini App (сам номер во фронтенд не отдаётся).
             "has_phone": ctx.guest is not None and ctx.guest.phone is not None,
             "has_consent": ctx.guest is not None and ctx.guest.consent_at is not None,
+            # ПК-клуб: логин в системе клуба (свой — гостю можно показать). login_required — шаг регистрации.
+            "login_required": business.club_login(ctx.club),
+            "club_login": ctx.guest.club_login if ctx.guest else None,
         },
         "available": preview or await is_available(db, ctx.club),
         "wheel": {
@@ -150,6 +155,8 @@ async def me(ctx: Context, db: Db, x_preview: Annotated[str | None, Header()] = 
         "branding": {**branding.resolved(ctx.club), "custom": custom_branding.resolved(ctx.club, preview)},
         "preview": preview,
         "visit": visit,
+        # Сотруднику — вкладка «Админ» (права всё равно проверяются в /api/admin/*).
+        "staff": {"role": role.value, "title": ROLE_TITLES[role]} if role else None,
     }
 
 
@@ -171,7 +178,26 @@ async def consent(ctx: Context, db: Db) -> dict:
     guest = ctx.guest or await get_or_create_guest(db, ctx.club, ctx.user)
     await accept_consent(db, guest)
     await db.commit()
-    return {"registered": is_registered(guest), "has_consent": True}
+    return {"registered": can_play(ctx.club, guest), "has_consent": True}
+
+
+class LoginRequest(BaseModel):
+    login: str = Field(max_length=64)
+
+
+@router.post("/login")
+async def club_login(body: LoginRequest, ctx: Context, db: Db) -> dict:
+    """Логин гостя в системе клуба (ПК-клуб): шаг регистрации и смена в «Ещё»."""
+    if not business.club_login(ctx.club):
+        raise api_error(422, "login_not_used", "Логин здесь не нужен")
+    if ctx.guest is None or not is_registered(ctx.guest):
+        raise api_error(403, "registration_required", "Сначала поделитесь номером телефона")
+    try:
+        login = await set_login(db, ctx.guest, body.login)
+    except ValueError as e:
+        raise api_error(422, "bad_login", str(e)) from None
+    await db.commit()
+    return {"club_login": login, "registered": can_play(ctx.club, ctx.guest)}
 
 
 async def visible_options(db: AsyncSession, club: Club) -> list[PrizeOption]:
@@ -277,3 +303,18 @@ async def prizes(ctx: Context, db: Db) -> dict:
 @router.get("/rules")
 async def rules(ctx: Context) -> dict:
     return {"club": ctx.club.name, "rules": ctx.club.rules_text, "words": business.words(ctx.club)}
+
+
+@router.get("/privacy")
+async def privacy(ctx: Context) -> dict:
+    """«Мои данные»: тот же текст, что у /privacy в боте."""
+    sections = privacy_sections(ctx.club, "Кнопка «Удалить мои данные» ниже или команда /forget в боте")
+    return {"club": ctx.club.name, "sections": [{"title": t, "text": x} for t, x in sections]}
+
+
+@router.post("/forget")
+async def forget(ctx: Context, db: Db) -> dict:
+    """Гость удаляет свои данные (отзыв согласия) — как /forget в боте. Подтверждение — в Mini App."""
+    deleted = await forget_guest(db, ctx.club, ctx.user.id)
+    await db.commit()
+    return {"deleted": deleted}

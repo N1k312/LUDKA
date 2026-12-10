@@ -28,11 +28,13 @@ import { setSoundEnabled, soundEnabled, unlock as unlockSound } from "./sound";
 import { goFullscreen, haptic, inTelegram, tg } from "./telegram";
 import { MINIMAL_ACCENT, applyBranding } from "./theme";
 import { Wheel, type WheelHandle } from "./Wheel";
+import { AdminTab } from "./Admin";
+import { LoginForm, MoreTab } from "./More";
 
-type Tab = "games" | "prizes" | "rules" | "qr";
+type Tab = "games" | "prizes" | "rules" | "qr" | "more" | "admin";
 
 const params = new URLSearchParams(window.location.search);
-const TABS: Tab[] = ["games", "prizes", "rules", "qr"];
+const TABS: Tab[] = ["games", "prizes", "rules", "qr", "more", "admin"];
 const initialTab: Tab = TABS.find((t) => t === params.get("tab")) ?? "games";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export function App() {
@@ -65,7 +67,7 @@ export function App() {
     const button = tg?.BackButton;
     if (!inTelegram || !button) return;
     const back = () => {
-      if (!game) return setTab("games");
+      if (!game) return setTab(tab === "rules" ? "more" : "games");
       setGame(null);
       load(); // лимит один на все игры — таймеры в лобби должны быть свежими
     };
@@ -95,6 +97,7 @@ export function App() {
   // «Минимализм» с игрой после визита (барбершоп): вкладка «Мой QR» вместо «Правил», правила — в ней.
   const minimal = me.club.style === "minimal";
   const qrTab = minimal && Boolean(me.visit?.required);
+  const staff = Boolean(me.staff);
   const switchTab = (t: Tab) => {
     setTab(t);
     setGame(null);
@@ -144,17 +147,26 @@ export function App() {
         )}
         {tab === "prizes" && <PrizesTab me={me} showQr={!qrTab} />}
         {tab === "rules" && <RulesTab />}
-        {tab === "qr" && <QrTab me={me} onShowRules={() => switchTab("rules")} />}
+        {tab === "qr" && <QrTab me={me} />}
+        {tab === "more" && (
+          <MoreTab
+            me={me}
+            onShowRules={() => switchTab("rules")}
+            onChanged={async (toGames = true) => {
+              await load();
+              if (toGames) switchTab("games");
+            }}
+          />
+        )}
+        {tab === "admin" && (staff ? <AdminTab me={me} /> : <Notice icon="lock" title="Это раздел для сотрудников" />)}
       </main>
 
       <nav className="tabs">
         <TabButton active={tab === "games"} onClick={() => switchTab("games")} icon="gamepad" label="Игры" />
         <TabButton active={tab === "prizes"} onClick={() => switchTab("prizes")} icon="gift" label={minimal ? "Призы" : "Мои призы"} />
-        {qrTab ? (
-          <TabButton active={tab === "qr"} onClick={() => switchTab("qr")} icon="qr" label="Мой QR" />
-        ) : (
-          <TabButton active={tab === "rules"} onClick={() => switchTab("rules")} icon="rules" label="Правила" />
-        )}
+        {qrTab && <TabButton active={tab === "qr"} onClick={() => switchTab("qr")} icon="qr" label="Мой QR" />}
+        <TabButton active={tab === "more" || tab === "rules"} onClick={() => switchTab("more")} icon="more" label="Ещё" />
+        {staff && <TabButton active={tab === "admin"} onClick={() => switchTab("admin")} icon="briefcase" label="Админ" />}
       </nav>
     </Screen>
   );
@@ -556,6 +568,7 @@ function Registration({ me, onChanged, onShowRules }: { me: Me; onChanged: () =>
   const [busy, setBusy] = useState<"consent" | "phone" | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const { has_consent: consent, has_phone: phone } = me.guest;
+  const loginStep = phone && consent && Boolean(me.guest.login_required) && !me.guest.club_login;
 
   const accept = async () => {
     setBusy("consent");
@@ -600,8 +613,12 @@ function Registration({ me, onChanged, onShowRules }: { me: Me; onChanged: () =>
   const agreement = (
     <p className="muted">
       {phone ? "Принимая правила" : "Отправляя номер"}, вы соглашаетесь с правилами акции и даёте согласие{" "}
-      {wordsOf(me.club.words).dative} «{me.club.name}» на обработку номера телефона и данных Telegram для
-      проведения акции и выдачи призов. Номер видит только «{me.club.name}» — по нему найдут ваш приз.
+      {wordsOf(me.club.words).dative} «{me.club.name}» и оператору платформы игр, который работает по его поручению,
+      на сбор и обработку номера телефона, {me.guest.login_required ? "логина в системе клуба, " : ""}имени и данных
+      Telegram, истории игр и призов — для проведения акции и
+      выдачи призов, в том числе на передачу через Telegram и Cloudflare, серверы которых могут быть за рубежом.
+      Приз выбирается автоматически, случайно. Номер видит только «{me.club.name}» — по нему найдут ваш приз.
+      Подробнее — «Ещё» → «Мои данные»; там же можно отозвать согласие и удалить данные.
     </p>
   );
 
@@ -621,9 +638,24 @@ function Registration({ me, onChanged, onShowRules }: { me: Me; onChanged: () =>
     await sharePhone();
   };
 
+  if (loginStep) {
+    return (
+      <div className="register">
+        <h2>Последний шаг</h2>
+        <section className="step">
+          <div className="step-head">
+            <span className="step-num">2</span>
+            <span className="step-title">Логин в клубе</span>
+          </div>
+          <LoginForm button="Готово" onSaved={onChanged} />
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="register">
-      <h2>Один шаг до игр</h2>
+      <h2>{me.guest.login_required ? "Два шага до игр" : "Один шаг до игр"}</h2>
       <p className="muted">Это бесплатно. Призы забираете по промокоду.</p>
 
       <section className="step">
@@ -688,8 +720,8 @@ function PrizesTab({ me, showQr }: { me: Me; showQr: boolean }) {
   );
 }
 
-/** «Мой QR» (барбершоп в «Минимализме»): QR гостя для визита и призов, внизу — правила. */
-function QrTab({ me, onShowRules }: { me: Me; onShowRules: () => void }) {
+/** «Мой QR» (барбершоп в «Минимализме»): QR гостя для визита и призов. Правила — в «Ещё». */
+function QrTab({ me }: { me: Me }) {
   const qr = me.visit?.qr;
   return (
     <>
@@ -703,14 +735,6 @@ function QrTab({ me, onShowRules }: { me: Me; onShowRules: () => void }) {
       ) : (
         <Notice icon="lock" title="QR появится после регистрации" />
       )}
-      <div className="list-caption">Информация</div>
-      <div className="list-group">
-        <button className="list-row" onClick={onShowRules}>
-          <Icon name="rules" size={20} />
-          <span>Правила акции</span>
-          <Icon name="chevron" size={18} className="game-row-chevron" />
-        </button>
-      </div>
     </>
   );
 }
@@ -727,6 +751,7 @@ function RulesTab() {
       <h2>Правила акции</h2>
       <p className="rules-text">{rules.rules ?? `Правила акции уточняйте у администратора ${w.genitive}.`}</p>
       <p className="muted">Игра бесплатная. Призы — бонусы {w.genitive}, они не обмениваются на деньги.</p>
+      <p className="muted">Как обрабатываются ваши данные и как их удалить — «Ещё» → «Мои данные».</p>
     </article>
   );
 }

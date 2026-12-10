@@ -20,7 +20,7 @@ async def setup(session, telegram, client, extra_guests: int = 0):
     session.add_all([
         ClubStaff(club_id=club.id, telegram_id=ADMIN, role=StaffRole.ADMIN),
         Guest(club_id=club.id, telegram_id=GUEST, first_name="Аня", username="anya",
-              phone="+77010001285", consent_at=now),
+              phone="+77010001285", consent_at=now, club_login="anya_pro"),
         Guest(club_id=club.id, telegram_id=556, first_name="Боря", phone="+77019990000"),  # без согласия
         Guest(club_id=club.id, telegram_id=557, first_name="ANDREW"),                       # без номера
     ])

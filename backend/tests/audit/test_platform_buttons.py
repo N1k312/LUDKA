@@ -117,7 +117,7 @@ async def test_card_has_four_buttons_and_more(session, pbot, telegram):
 
 async def test_card_shows_month_numbers(session, pbot, telegram, client):
     club, row = await club_with_bot(session, "Arena", TOKEN_A)
-    session.add(Guest(club_id=club.id, telegram_id=555, phone="+77010000000", consent_at=datetime.now(UTC)))
+    session.add(Guest(club_id=club.id, telegram_id=555, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"))
     await session.flush()
     assert (await client.post("/api/play/wheel", headers=api(TOKEN_A, BOT_A, 555))).status_code == 200
 

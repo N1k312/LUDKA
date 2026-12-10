@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.admin import BRAND_BUTTON, IsStaff, edit_or_answer
 from app.bots.images import read_image
-from app.bots.prize_editor import is_input, notify_platform
+from app.bots.prize_editor import is_input
 from app.models import Club
 from app.services import branding, business
 from app.services import custom_branding as custom
@@ -161,8 +161,6 @@ async def save_style(callback: CallbackQuery, club: Club, db: AsyncSession, role
     await db.commit()  # сначала база, потом Telegram
     text, markup = menu_view(club, role)
     await edit_or_answer(callback, f"✅ Вид сохранён.\n\n{text}", markup)
-    title = business.STYLE_TITLES[business.style(club)]
-    await notify_platform(club, role, callback.from_user, f"вид «{title}»", "оформление")
 
 
 @router.callback_query(F.data == CODE_PREFIX)
@@ -197,8 +195,6 @@ async def save_palette(callback: CallbackQuery, club: Club, db: AsyncSession, ro
     await db.commit()  # сначала база, потом Telegram
     text, markup = menu_view(club, role)
     await edit_or_answer(callback, f"✅ Палитра сохранена.\n\n{text}", markup)
-    title = branding.PALETTES[branding.resolved(club)["palette"]]["title"]
-    await notify_platform(club, role, callback.from_user, f"палитра «{title}»", "оформление")
 
 
 @router.callback_query(F.data == RESET_YES)
@@ -207,8 +203,6 @@ async def confirm_reset(callback: CallbackQuery, club: Club, db: AsyncSession, r
     await db.commit()
     text, markup = menu_view(club, role)
     await edit_or_answer(callback, f"✅ Оформление сброшено.\n\n{text}", markup)
-    await notify_platform(club, role, callback.from_user, "палитра и логотип сброшены", "оформление")
-
 
 class CanCustomize(BaseFilter):
     async def __call__(self, event, role: Role) -> bool:
@@ -229,7 +223,6 @@ async def confirm_reset_all(callback: CallbackQuery, club: Club, db: AsyncSessio
     custom.cleanup_files(club)
     text, markup = menu_view(club, role)
     await edit_or_answer(callback, f"✅ Всё оформление сброшено.\n\n{text}", markup)
-    await notify_platform(club, role, callback.from_user, "всё сброшено к стандартному", "оформление")
 
 
 async def saved(message: Message, club: Club, db: AsyncSession, state: FSMContext, role: Role, change: str) -> None:
@@ -237,7 +230,6 @@ async def saved(message: Message, club: Club, db: AsyncSession, state: FSMContex
     await state.clear()
     text, markup = menu_view(club, role)
     await message.answer(f"✅ Сохранено.\n\n{text}", reply_markup=markup)
-    await notify_platform(club, role, message.from_user, change, "оформление")
 
 
 @router.message(BrandEdit.prefix, F.text.func(is_input), CanBrand())

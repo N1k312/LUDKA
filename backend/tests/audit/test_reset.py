@@ -28,7 +28,7 @@ async def played_club(session, client, name, token, bot_id):
     club, club_bot = await club_with_bot(session, name, token)
     branding.set_palette(club, "neon")
     session.add_all([Guest(club_id=club.id, telegram_id=GUEST, phone=f"+7701000{bot_id % 10000:04d}",
-                           consent_at=datetime.now(UTC)),
+                           consent_at=datetime.now(UTC), club_login="player"),
                      ClubStaff(club_id=club.id, telegram_id=ADMIN, role=StaffRole.ADMIN)])
     await session.flush()
     await client.post("/api/spin", headers=api(token, bot_id, GUEST))

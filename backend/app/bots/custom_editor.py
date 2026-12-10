@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.admin import IsStaff, edit_or_answer
 from app.bots.images import read_image
-from app.bots.prize_editor import is_input, notify_platform
+from app.bots.prize_editor import is_input
 from app.config import get_settings
 from app.models import Club
 from app.services import custom_branding as custom
@@ -291,7 +291,6 @@ async def publish(callback: CallbackQuery, club: Club, db: AsyncSession, state: 
     custom.cleanup_files(club)
     text, markup = menu_view(club, callback.bot.id)
     await edit_or_answer(callback, f"✅ Опубликовано. Гости увидят при следующем открытии Mini App.\n\n{text}", markup)
-    await notify_platform(club, role, callback.from_user, "опубликовано своё оформление", "оформление")
 
 
 @router.callback_query(F.data == DISCARD)

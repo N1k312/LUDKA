@@ -1,9 +1,9 @@
 // Мок бэкенда для разработки интерфейса в обычном браузере: /app/?mock
 // Варианты: ?mock=unregistered, ?mock=unavailable, ?mock=cooldown, ?mock=slow (медленная загрузка),
-// ?mock=offline (нет связи). Оформление клуба: &brand=neon|sunset|ocean|forest|gold (+ &logo); своё оформление: &custom, &custom=color, &font=russo|play|unbounded; &preview; тип заведения: &kind=coffee|barber.
+// ?mock=offline (нет связи). Оформление клуба: &brand=neon|sunset|ocean|forest|gold (+ &logo); своё оформление: &custom, &custom=color, &font=russo|play|unbounded; &preview; тип заведения: &kind=coffee|barber; &staff — сотрудник (вкладка «Админ»).
 // В production-сборку не попадает (isMock ложен вне `npm run dev`).
 
-import type { Branding, CustomBranding, Game, GameType, Me, Prize, Sector, SpinResult, Style, Words } from "./api";
+import type { Branding, CodeCheck, CustomBranding, Game, GameType, GuestView, Me, Prize, Sector, SpinResult, Style, Today, Words } from "./api";
 import { ApiError } from "./api";
 
 const params = new URLSearchParams(window.location.search);
@@ -89,6 +89,9 @@ const iso = (ms: number) => new Date(ms).toISOString();
 let nextAt: string | null = variant === "cooldown" ? iso(Date.now() + 3 * DAY + 4000) : null;
 let hasConsent = variant !== "unregistered";
 let hasPhone = variant !== "unregistered";
+// ПК-клуб (без &kind): логин в системе клуба; ?mock=nologin — номер есть, логина нет.
+const loginRequired = !params.get("kind");
+let clubLogin: string | null = variant === "unregistered" || variant === "nologin" ? null : "nikita_77";
 
 const prizes: Prize[] = [
   {
@@ -127,7 +130,8 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
   if (key === "GET /me") {
     const me: Me = {
       club: { name: brandKey ? "Cyber Arena" : "Тестовый клуб", timezone: "Asia/Almaty", words: mockWords, style: mockStyle },
-      guest: { first_name: "Никита", registered: hasConsent && hasPhone, has_phone: hasPhone, has_consent: hasConsent },
+      guest: { first_name: "Никита", registered: hasConsent && hasPhone && (!loginRequired || !!clubLogin),
+               has_phone: hasPhone, has_consent: hasConsent, login_required: loginRequired, club_login: clubLogin },
       available: variant !== "unavailable",
       games: (["wheel", "cups", "case"] as GameType[]).map((type): Game => ({
         type, title: TITLES[type], enabled: true, cooldown_seconds: 7 * 24 * 3600, next_play_at: nextAt,
@@ -136,6 +140,7 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
       branding,
       preview: params.has("preview"),
       visit: mockVisit,
+      staff: params.has("staff") ? { role: "admin", title: "админ" } : null,
     };
     return me as T;
   }
@@ -174,6 +179,87 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
     }
     const result: SpinResult = { prize, layout, code, next_spin_at: nextAt };
     return result as T;
+  }
+  if (key === "GET /privacy") {
+    return {
+      club: "Тестовый клуб",
+      sections: [
+        { title: "Кто обрабатывает", text: "Тестовый клуб — организатор акции, и оператор платформы игр." },
+        { title: "Какие данные", text: "Номер телефона, имя и имя пользователя Telegram, Telegram ID, игры, призы и промокоды." },
+        { title: "Как удалить", text: "Кнопка «Удалить мои данные» ниже: номер, игры, призы и промокоды удаляются сразу." },
+      ],
+    } as T;
+  }
+  if (key === "POST /login") {
+    const login = ((body as { login?: string })?.login ?? "").trim();
+    if (login.length < 2) throw new ApiError(422, "bad_login", "Логин — от 2 до 32 символов");
+    clubLogin = login;
+    return { club_login: login, registered: true } as T;
+  }
+  if (key === "POST /forget") {
+    hasConsent = false;
+    hasPhone = false;
+    clubLogin = null;
+    return { deleted: true } as T;
+  }
+  if (path.startsWith("/admin/")) return mockAdmin<T>(key, body);
+  throw new ApiError(404, "not_found", "Не найдено");
+}
+
+// --- Касса (&staff) ---------------------------------------------------------------------
+const adminGuest = { id: 1, name: "Никита", username: "nikita", phone: "…1285",
+  club_login: params.get("kind") ? null : "nikita_77" };
+let redeemed = false;
+let credit = false;
+
+function guestView(): GuestView {
+  return {
+    kind: "guest", guest: adminGuest, after_visit: params.get("kind") === "barber",
+    credit: credit ? { expires_at: iso(Date.now() + 14 * DAY) } : null,
+    codes: redeemed ? [] : [{ code: "GG-9QW2TR", title: "1 час игры", expires_at: iso(Date.now() + 2 * DAY) }],
+    more_codes: 0,
+  };
+}
+
+function codeCheck(code: string, result: CodeCheck["result"]): CodeCheck {
+  return {
+    kind: "code", result, code,
+    prize: result === "not_found" ? null : { title: "1 час игры", created_at: iso(Date.now() - DAY),
+      expires_at: iso(Date.now() + 13 * DAY), redeemed_at: result === "already_redeemed" ? iso(Date.now() - 3600e3) : null },
+    guest: result === "not_found" ? null : adminGuest,
+    redeemed_by: result === "already_redeemed" ? "вами" : null,
+  };
+}
+
+function mockAdmin<T>(key: string, body: unknown): T {
+  const b = (body ?? {}) as { text?: string; code?: string };
+  if (key === "POST /admin/scan") {
+    const text = (b.text ?? "").trim().toUpperCase();
+    if (text.startsWith("VISIT-")) return guestView() as T;
+    if (!text.includes("9QW2TR")) return codeCheck(text, "not_found") as T;
+    return codeCheck("GG-9QW2TR", redeemed ? "already_redeemed" : "valid") as T;
+  }
+  if (key === "POST /admin/redeem") {
+    const result = redeemed ? "already_redeemed" : "redeemed";
+    redeemed = true;
+    return codeCheck("GG-9QW2TR", result) as T;
+  }
+  if (key === "GET /admin/guests/1") return guestView() as T;
+  if (key === "POST /admin/guests/1/visit") {
+    if (credit) throw new ApiError(409, "visit_refused", "Попытка уже начислена");
+    credit = true;
+    return guestView() as T;
+  }
+  if (key === "GET /admin/today") {
+    const today: Today = {
+      plays: 12, by_game: [{ title: "Колесо", count: 8 }, { title: "Стаканчики", count: 4 }], codes_issued: 7,
+      redeemed: redeemed ? 4 : 3, new_guests: 2, failed_checks: 1,
+      redeemed_by: [{ name: "Аня", count: 2 }, { name: "Вы", count: redeemed ? 2 : 1 }],
+      visits: params.get("kind") === "barber"
+        ? { today: credit ? 6 : 5, by_staff: [{ name: "Аня", count: 3 }], window_days: 60, total: 40, guests: 25, returning: 9 }
+        : null,
+    };
+    return today as T;
   }
   throw new ApiError(404, "not_found", "Не найдено");
 }

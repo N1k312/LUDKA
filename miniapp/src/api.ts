@@ -71,7 +71,15 @@ export type Style = "minimal" | "tiles";
 
 export interface Me {
   club: { name: string; timezone: string; words?: Words; style?: Style };
-  guest: { first_name: string; registered: boolean; has_phone: boolean; has_consent: boolean };
+  guest: {
+    first_name: string;
+    registered: boolean;
+    has_phone: boolean;
+    has_consent: boolean;
+    /** ПК-клуб: логин в системе клуба — обязательный шаг регистрации. Нет у сервера старой версии. */
+    login_required?: boolean;
+    club_login?: string | null;
+  };
   available: boolean;
   games: Game[];
   wheel: { enabled: boolean; cooldown_seconds: number | null; next_spin_at: string | null };
@@ -79,6 +87,67 @@ export interface Me {
   /** Предпросмотр черновика оформления: играть нельзя. */
   preview?: boolean;
   visit?: Visit | null;
+  /** Сотрудник этого заведения — вкладка «Админ». null — гость. */
+  staff?: { role: "platform_owner" | "superadmin" | "admin"; title: string } | null;
+}
+
+export interface Privacy {
+  club: string;
+  sections: { title: string; text: string }[];
+}
+
+// --- Админ-панель (касса) ----------------------------------------------------------------
+
+export interface AdminGuest {
+  id: number;
+  name: string;
+  username: string | null;
+  /** Последние 4 цифры: «…1285». */
+  phone: string;
+  /** Логин в системе клуба (ПК-клуб). */
+  club_login?: string | null;
+}
+
+export type CodeResult = "valid" | "redeemed" | "already_redeemed" | "expired" | "not_found" | "rate_limited";
+
+export interface CodeCheck {
+  kind: "code";
+  result: CodeResult;
+  code: string;
+  message?: string;
+  prize: { title: string; created_at: string; expires_at: string; redeemed_at: string | null } | null;
+  guest: AdminGuest | null;
+  redeemed_by: string | null;
+}
+
+/** Экран гостя по его QR (барбершоп): визит и призы к погашению. */
+export interface GuestView {
+  kind: "guest";
+  guest: AdminGuest;
+  after_visit: boolean;
+  credit: { expires_at: string } | null;
+  codes: { code: string; title: string; expires_at: string }[];
+  more_codes: number;
+}
+
+export type ScanResult = CodeCheck | GuestView;
+
+export interface Today {
+  plays: number;
+  by_game: { title: string; count: number }[];
+  codes_issued: number;
+  redeemed: number;
+  new_guests: number;
+  failed_checks: number;
+  redeemed_by: { name: string; count: number }[];
+  visits: {
+    today: number;
+    by_staff: { name: string; count: number }[];
+    window_days: number;
+    total: number;
+    guests: number;
+    returning: number;
+  } | null;
 }
 
 export interface Sector {
@@ -172,6 +241,16 @@ export const api = {
   prizes: () => request<{ prizes: Prize[] }>("GET", "/prizes").then((r) => r.prizes),
   rules: () => request<{ club: string; rules: string | null; words?: Words }>("GET", "/rules"),
   consent: () => request<{ registered: boolean }>("POST", "/consent"),
+  privacy: () => request<Privacy>("GET", "/privacy"),
+  forget: () => request<{ deleted: boolean }>("POST", "/forget"),
+  login: (login: string) => request<{ club_login: string; registered: boolean }>("POST", "/login", { login }),
+  admin: {
+    scan: (text: string) => request<ScanResult>("POST", "/admin/scan", { text }),
+    redeem: (code: string) => request<CodeCheck>("POST", "/admin/redeem", { code }),
+    guest: (id: number) => request<GuestView>("GET", `/admin/guests/${id}`),
+    visit: (id: number) => request<GuestView>("POST", `/admin/guests/${id}/visit`),
+    today: () => request<Today>("GET", "/admin/today"),
+  },
 };
 
 /**

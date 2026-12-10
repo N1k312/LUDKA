@@ -173,11 +173,12 @@ async def test_brand_button_leaves_guest_search(club_bot):
     assert "Оформление" in reply.text
 
 
-async def test_platform_owner_is_notified_about_club_change(session, club_bot, platform_on):
+async def test_branding_change_does_not_bother_platform_owner(session, club_bot, platform_on):
+    """В пульт — только важное: оформление владельцу платформы не присылается."""
     _, bot = club_bot
     await bot.send(press(f"{PALETTE}neon"))
-    notes = [m for m in bot.telegram.of(methods.SendMessage) if m.chat_id == OWNER]
-    assert len(notes) == 1 and "изменило оформление" in notes[0].text and "Неон" in notes[0].text
+    await bot.send(press(RESET_YES))
+    assert not [m for m in bot.telegram.of(methods.SendMessage) if m.chat_id == OWNER]
 
 
 async def test_stale_button_answers(club_bot):

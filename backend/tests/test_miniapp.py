@@ -92,6 +92,7 @@ async def make_guest(db: AsyncSession, club: Club, registered: bool = True) -> G
         telegram_id=USER_ID,
         phone=f"+7701{club.id:07d}" if registered else None,
         consent_at=datetime.now(UTC) if registered else None,
+        club_login="player" if registered else None,
     )
     db.add(guest)
     await db.flush()

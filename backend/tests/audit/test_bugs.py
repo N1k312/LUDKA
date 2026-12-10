@@ -152,7 +152,7 @@ async def test_b06_redeem_survives_telegram_error_after_db_update(engine: AsyncE
     async with AsyncSession(engine, expire_on_commit=False) as db:
         club, club_bot = await club_with_bot(db, "Сбой", TOKEN_A)
         option = await db.scalar(select(PrizeOption).where(PrizeOption.club_id == club.id))
-        guest = Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000001", consent_at=datetime.now(UTC))
+        guest = Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000001", consent_at=datetime.now(UTC), club_login="player")
         db.add_all([guest, ClubStaff(club_id=club.id, telegram_id=ADMIN, role=StaffRole.ADMIN)])
         await db.flush()
         now = datetime.now(UTC)
@@ -255,7 +255,7 @@ async def test_b12_guest_can_change_number_and_consent_twice(session, telegram, 
 
 async def test_b13_wheel_without_prizes_and_disabled_wheel(session, telegram, client):
     club, club_bot = await club_with_bot(session, "Клуб", TOKEN_A, prizes=(("Ноль", 0, False),))
-    session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)))
+    session.add(Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"))
     await session.flush()
     h = api(TOKEN_A, BOT_A, GUEST)
 
@@ -292,7 +292,7 @@ def test_b14_callback_data_fits_telegram_limit():
 
 async def test_b15_deactivated_prize_keeps_old_codes_working(session, telegram, client):
     club, club_bot = await club_with_bot(session, "Клуб", TOKEN_A)
-    session.add_all([Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC)),
+    session.add_all([Guest(club_id=club.id, telegram_id=GUEST, phone="+77010000000", consent_at=datetime.now(UTC), club_login="player"),
                      ClubStaff(club_id=club.id, telegram_id=ADMIN, role=StaffRole.ADMIN)])
     await session.flush()
     code = (await client.post("/api/spin", headers=api(TOKEN_A, BOT_A, GUEST))).json()["code"]["code"]

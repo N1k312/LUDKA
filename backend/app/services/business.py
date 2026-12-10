@@ -42,6 +42,9 @@ class Profile:
     style: str = "tiles"
     # Может ли заведение само выбрать вид в «🎨 Оформлении» (ПК-клуб: «Минимализм» или «Плитка»).
     style_choice: bool = False
+    # True — при регистрации гость обязательно указывает логин в системе заведения (ПК-клуб:
+    # под ним садится за компьютер), админ видит его при выдаче приза (решение владельца 2026-12-11).
+    club_login: bool = False
 
 
 PROFILES: dict[BusinessType, Profile] = {
@@ -58,7 +61,7 @@ PROFILES: dict[BusinessType, Profile] = {
             ("🏆", "3 часа игры", 2, False),
             ("😔", "Повезёт в следующий раз", 25, True),
         ),
-        palette="classic", cooldown_seconds=7 * DAY, style_choice=True,
+        palette="classic", cooldown_seconds=7 * DAY, style_choice=True, club_login=True,
     ),
     BusinessType.COFFEE: Profile(
         title="Кофейня", icon="☕",
@@ -112,6 +115,11 @@ def profile_of(club) -> Profile:
 def after_visit(club) -> bool:
     """Игра только после визита (барбершоп)."""
     return profile_of(club).after_visit
+
+
+def club_login(club) -> bool:
+    """Нужен ли гостю логин в системе заведения (ПК-клуб)."""
+    return profile_of(club).club_login
 
 
 STYLES = ("minimal", "tiles")

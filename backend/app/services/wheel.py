@@ -23,6 +23,7 @@ from app.models import (
     GameConfig,
     GameType,
     Guest,
+    GuestWait,
     Play,
     PrizeCode,
     PrizeOption,
@@ -31,7 +32,7 @@ from app.models import (
 from app.services import branding, subscription, visits
 from app.services.business import after_visit
 from app.services.codes import new_unique_code
-from app.services.guests import is_registered
+from app.services.guests import can_play, is_registered, wait_key
 
 GAMES = (GameType.WHEEL, GameType.CUPS, GameType.CASE)
 GAME_TITLES = {GameType.WHEEL: "Колесо", GameType.CUPS: "Стаканчики", GameType.CASE: "Кейс"}
@@ -109,11 +110,20 @@ async def next_spin_at(db: AsyncSession, guest: Guest, club: Club) -> datetime |
     """
     if after_visit(club):
         return None
+    now = datetime.now(UTC)
     last = await last_play_at(db, guest)
-    if last is None or (club.cooldown_reset_at is not None and last <= club.cooldown_reset_at):
+    if last is None:
+        # Гость мог удалить свои данные (/forget) и зарегистрироваться заново: ожидание сохраняется.
+        wait = await db.get(GuestWait, (club.id, wait_key(club.id, guest.telegram_id)))
+        if wait is None or wait.until <= now:
+            return None
+        if club.cooldown_reset_at is not None and wait.created_at <= club.cooldown_reset_at:
+            return None  # «Сбросить ожидание всем» действует и на них
+        return wait.until
+    if club.cooldown_reset_at is not None and last <= club.cooldown_reset_at:
         return None
     available = last + timedelta(seconds=club.cooldown_seconds)
-    return available if available > datetime.now(UTC) else None
+    return available if available > now else None
 
 
 async def is_available(db: AsyncSession, club: Club) -> bool:
@@ -135,8 +145,10 @@ async def play(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if guest is None or not is_registered(guest):
-        raise SpinError("registration_required", "Сначала зарегистрируйтесь в боте")
+    if guest is None or not can_play(club, guest):
+        message = ("Укажите логин в системе клуба — по нему выдают приз"
+                   if guest is not None and is_registered(guest) else "Сначала зарегистрируйтесь в боте")
+        raise SpinError("registration_required", message)
     if not await is_available(db, club):
         raise SpinError("unavailable", "Акция временно недоступна")
 
