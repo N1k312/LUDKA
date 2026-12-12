@@ -128,9 +128,114 @@ export interface GuestView {
   credit: { expires_at: string } | null;
   codes: { code: string; title: string; expires_at: string }[];
   more_codes: number;
+  /** Сводка по гостю; нет у сервера старой версии. */
+  card?: GuestCardInfo | null;
 }
 
 export type ScanResult = CodeCheck | GuestView;
+
+/** Права сотрудника: какие разделы админ-панели ему видны (решает сервер). */
+export interface AdminCan {
+  prizes: boolean;
+  staff: boolean;
+  branding: boolean;
+  customize: boolean;
+}
+
+export interface AdminMe {
+  role: "platform_owner" | "superadmin" | "admin";
+  after_visit: boolean;
+  can: AdminCan;
+}
+
+/** Строка списка гостей. */
+export interface GuestRow extends AdminGuest {
+  registered: boolean;
+  status: string;
+  plays: number;
+  last_play: string | null;
+  active_codes: number;
+}
+
+export interface GuestCardInfo extends GuestRow {
+  since: string;
+  redeemed: number;
+  expired: number;
+  games_on: boolean;
+  next_play: string | null;
+  recent: { code: string; title: string; status: PrizeStatus; created_at: string }[];
+}
+
+export interface GuestList {
+  items: GuestRow[];
+  page?: number;
+  pages?: number;
+  more?: boolean;
+  summary?: { total: number; registered: number; with_prizes: number };
+}
+
+export interface AdminPrize {
+  id: number;
+  title: string;
+  emoji: string | null;
+  weight: number;
+  /** Настоящий шанс, %. */
+  chance: number;
+  rarity: Rarity;
+  is_empty: boolean;
+  ttl_days: number;
+  image_url: string | null;
+}
+
+export interface GamesState {
+  games: { type: GameType; title: string; enabled: boolean }[];
+  after_visit: boolean;
+  visit_days: number;
+  cooldown_seconds: number;
+  cooldowns: { seconds: number; title: string }[];
+  prizes: AdminPrize[];
+  warnings: string[];
+  max_prizes: number;
+  max_ttl_days: number;
+  example: string;
+}
+
+export interface StaffMember {
+  telegram_id: number;
+  name: string;
+  role: "owner" | "admin";
+  title: string;
+  me: boolean;
+  removable: boolean;
+}
+
+export interface StaffState {
+  items: StaffMember[];
+  can_invite_owner: boolean;
+  invite_hours: number;
+}
+
+export interface BrandingState {
+  palette_matters: boolean;
+  palettes: { key: string; title: string; accent: string }[];
+  palette: string;
+  style_choice: boolean;
+  style: Style;
+  styles: { key: Style; title: string }[];
+  code_prefix: string;
+  logo_url: string | null;
+  /** Своё оформление — только суперадмину; null — нет прав. */
+  custom: {
+    minimal: boolean;
+    has_draft: boolean;
+    accent: string | null;
+    rim: string | null;
+    background: { color: string | null; color2: string | null; image_url: string | null } | null;
+    font: string | null;
+    fonts: { key: string; title: string }[];
+    images: { key: string; title: string; url: string | null }[];
+  } | null;
+}
 
 export interface Today {
   plays: number;
@@ -198,8 +303,11 @@ const botId = params.get("bot");
 /** Мок-режим: интерфейс без Telegram и бэкенда, только при `npm run dev` и ?mock. */
 export const isMock = import.meta.env.DEV && params.has("mock");
 
-async function request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
   if (isMock) return mockFetch<T>(method, path, body);
+  const file = body instanceof Blob;
 
   const initData = tg?.initData;
   if (!initData || !botId) {
@@ -213,9 +321,9 @@ async function request<T>(method: "GET" | "POST", path: string, body?: unknown):
         Authorization: `tma ${initData}`,
         "X-Bot-Id": botId,
         ...(params.has("preview") ? { "X-Preview": "1" } : {}),
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(body === undefined ? {} : { "Content-Type": file ? (body as Blob).type || "application/octet-stream" : "application/json" }),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : file ? (body as Blob) : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, "network", "Нет связи с сервером. Проверьте интернет");
@@ -250,6 +358,32 @@ export const api = {
     guest: (id: number) => request<GuestView>("GET", `/admin/guests/${id}`),
     visit: (id: number) => request<GuestView>("POST", `/admin/guests/${id}/visit`),
     today: () => request<Today>("GET", "/admin/today"),
+    me: () => request<AdminMe>("GET", "/admin/me"),
+    guests: (page: number, q = "") =>
+      request<GuestList>("GET", `/admin/guests?${new URLSearchParams(q ? { q } : { page: String(page) })}`),
+    games: () => request<GamesState>("GET", "/admin/games"),
+    toggleGame: (game: GameType, enabled: boolean) => request<GamesState>("POST", `/admin/games/${game}`, { enabled }),
+    cooldown: (seconds: number) => request<GamesState>("POST", "/admin/cooldown", { seconds }),
+    addPrize: (p: { title: string; weight: number; empty: boolean; ttl_days?: number }) =>
+      request<GamesState>("POST", "/admin/prizes", p),
+    changePrize: (id: number, p: { title?: string; weight?: number; ttl_days?: number }) =>
+      request<GamesState>("PATCH", `/admin/prizes/${id}`, p),
+    disablePrize: (id: number) => request<GamesState>("DELETE", `/admin/prizes/${id}`),
+    prizeImage: (id: number, file: Blob | null) =>
+      file ? request<GamesState>("PUT", `/admin/prizes/${id}/image`, file) : request<GamesState>("DELETE", `/admin/prizes/${id}/image`),
+    staff: () => request<StaffState>("GET", "/admin/staff"),
+    invite: (role: "admin" | "owner") => request<{ link: string; expires_at: string }>("POST", "/admin/staff/invite", { role }),
+    removeStaff: (id: number) => request<StaffState>("DELETE", `/admin/staff/${id}`),
+    branding: () => request<BrandingState>("GET", "/admin/branding"),
+    setBranding: (b: { palette?: string; style?: Style; code_prefix?: string }) => request<BrandingState>("POST", "/admin/branding", b),
+    logo: (file: Blob | null) =>
+      file ? request<BrandingState>("PUT", "/admin/branding/logo", file) : request<BrandingState>("DELETE", "/admin/branding/logo"),
+    setCustom: (c: { accent?: string; rim?: string; background?: string; font?: string }) =>
+      request<BrandingState>("POST", "/admin/branding/custom", c),
+    removeCustom: (key: string) => request<BrandingState>("DELETE", `/admin/branding/custom/${key}`),
+    customImage: (key: string, file: Blob) => request<BrandingState>("PUT", `/admin/branding/custom/images/${key}`, file),
+    publish: () => request<BrandingState>("POST", "/admin/branding/custom/publish"),
+    discard: () => request<BrandingState>("POST", "/admin/branding/custom/discard"),
   },
 };
 

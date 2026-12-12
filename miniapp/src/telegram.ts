@@ -38,6 +38,10 @@ interface TelegramWebApp {
   setHeaderColor?(color: string): void;
   setBackgroundColor?(color: string): void;
   setBottomBarColor?(color: string): void;
+  /** Подтверждение системным окном Telegram (Bot API 6.2+). */
+  showConfirm?(message: string, callback?: (ok: boolean) => void): void;
+  /** Открыть ссылку t.me внутри Telegram (Bot API 6.1+). */
+  openTelegramLink?(url: string): void;
   onEvent(event: string, handler: () => void): void;
   offEvent(event: string, handler: () => void): void;
   MainButton: BottomButton;
@@ -94,4 +98,19 @@ export function goFullscreen(): void {
       /* клиент отказал — остаёмся в обычном режиме */
     }
   }
+}
+
+/** «Точно?» — окном Telegram, в браузере — window.confirm. */
+export function confirmAction(message: string): Promise<boolean> {
+  if (inTelegram && tg!.showConfirm && tg!.isVersionAtLeast("6.2")) {
+    return new Promise((resolve) => tg!.showConfirm!(message, (ok) => resolve(ok)));
+  }
+  return Promise.resolve(window.confirm(message));
+}
+
+/** Переслать ссылку: окно «Поделиться» Telegram, в браузере — новая вкладка. */
+export function shareLink(url: string, text: string): void {
+  const share = `https://t.me/share/url?${new URLSearchParams({ url, text })}`;
+  if (inTelegram && tg!.openTelegramLink && tg!.isVersionAtLeast("6.1")) tg!.openTelegramLink(share);
+  else window.open(share, "_blank");
 }

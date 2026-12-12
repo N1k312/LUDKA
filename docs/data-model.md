@@ -13,6 +13,7 @@
 | `games_config` | (club_id, game_type) | game_type `wheel` / `cups` / `case`; enabled. У нового клуба включено только колесо |
 | `prize_options` | id | club_id, title (список один на все игры), emoji, weight ≥ 0, is_empty, ttl_days, position, `image` (файл картинки приза), **active** (удаление = выключение) |
 | `plays` | id | club_id, guest_id, prize_option_id, played_at |
+| `staff_invites` | id | приглашение в сотрудники ссылкой из Mini App: club_id, token_hash (SHA-256 токена, сам токен не хранится), role, created_by, expires_at (сутки), used_by/used_at — ссылка одноразовая. Логика — `services/invites.py` |
 | `guest_waits` | (club_id, key) | ожидание гостя, удалившего данные (`/forget`): key — HMAC от (заведение, Telegram id) на `ENCRYPTION_KEY`, until — когда можно играть; ни номера, ни id. `wheel.next_spin_at` смотрит сюда, если у гостя нет игр; «Сбросить ожидание всем» действует и на эти записи. Истёкшие стираются при следующем `/forget`. Логика — `services/forget.py` |
 | `play_credits` | id | попытки за визит (барбершоп): club_id, guest_id (составной FK на гостя), granted_by (telegram_id сотрудника), granted_at, expires_at (+14 дней), used_at, play_id (составной FK на игру). Логика — `services/visits.py` |
 | `prize_codes` | **code** (UNIQUE на платформе) | club_id, guest_id, prize_option_id, play_id, title (копия на момент выдачи), expires_at, redeemed_at, redeemed_by (telegram_id) |

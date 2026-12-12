@@ -9,10 +9,10 @@
 | `app/main.py` | приложение, роутеры, `/media`, фоновые задачи |
 | `app/config.py` | настройки из `.env` (`get_settings()`); в тестах меняются через `monkeypatch.setattr(get_settings(), …)` |
 | `app/models.py` | все таблицы, `MAX_BIGINT` |
-| `app/routes/` | `telegram.py` (вебхуки клубов), `platform.py` (вебхук пульта), `miniapp.py` (`/api/*`), `staff_api.py` (`/api/admin/*` — админ-панель в Mini App) |
+| `app/routes/` | `telegram.py` (вебхуки клубов), `platform.py` (вебхук пульта), `miniapp.py` (`/api/*`), `staff_api.py` (`/api/admin/*` — вся админ-панель в Mini App: касса, гости, игры и призы, сотрудники, оформление) |
 | `app/bots/` | `handlers.py` гость, `admin.py` админ-панель, `prize_editor.py` «🎮 Игры и призы», `branding_editor.py` «🎨 Оформление», `custom_editor.py` «✨ Своё оформление», `images.py` картинка из сообщения, `setup.py` подключение/настройка бота, `registry.py` кэш `Bot`, `notify.py` сообщения вне диалога, `dispatcher.py` порядок роутеров |
 | `app/platform_bot/` | пульт: `handlers.py`, `setup.py` (вебхук, секрет), `dispatcher.py` |
-| `app/services/` | логика без Telegram: `wheel` (все три игры: `play`, лимиты, `GAMES`), `prizes` (редактор призов, редкость), `clubs` (клубы, настройки игр), `codes`, `redemption`, `guests`, `guest_list`, `visits` (игра после визита: QR гостя, попытки), `staff`, `subscription`, `branding`, `custom_branding` (своё оформление), `images` (сжатие картинок), `stats`, `tunnel`, `qr` |
+| `app/services/` | логика без Telegram: `wheel` (все три игры: `play`, лимиты, `GAMES`), `prizes` (редактор призов, редкость), `clubs` (клубы, настройки игр), `codes`, `redemption`, `guests`, `guest_list`, `visits` (игра после визита: QR гостя, попытки), `staff`, `subscription`, `branding`, `custom_branding` (своё оформление), `images` (сжатие картинок), `stats`, `tunnel`, `qr`, `invites` (приглашение сотрудника ссылкой) |
 | `app/cli.py` | консольные команды владельца платформы (`python -m app.cli --help`) — запасной путь, призы и лимит общие для всех игр |
 | `migrations/versions/` | миграции Alembic |
 | `tests/`, `tests/audit/` | тесты (см. docs/testing.md) |

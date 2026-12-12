@@ -185,6 +185,25 @@ class ClubStaff(Base):
     created_at: Mapped[datetime] = created_at_column()
 
 
+class StaffInvite(Base):
+    """Приглашение в сотрудники ссылкой из Mini App: t.me/<бот>?start=inv_<токен>.
+
+    В базе — только SHA-256 токена. Ссылка одноразовая и живёт сутки (services/invites.py).
+    """
+
+    __tablename__ = "staff_invites"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    club_id: Mapped[int] = mapped_column(BigInteger, club_fk(), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    role: Mapped[StaffRole] = mapped_column(str_enum(StaffRole, "staff_role"))
+    created_by: Mapped[int] = mapped_column(BigInteger)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_by: Mapped[int | None] = mapped_column(BigInteger)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = created_at_column()
+
+
 # --- Гости и игры ---------------------------------------------------------
 
 

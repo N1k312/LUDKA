@@ -60,12 +60,21 @@ backup: pg_dump + картинки → BACKUP_DIR раз в сутки
 
 | Метод | Что |
 | --- | --- |
-| `GET /admin/me` | роль, `after_visit` |
+| `GET /admin/me` | роль, `after_visit`, `can` — какие разделы видны: `prizes`, `staff`, `customize` (суперадмин и владелец), `branding` (и админ, кроме мастеров барбершопа) |
 | `POST /admin/scan` `{text}` | промокод → проверка (`kind: "code"`, `result`: `valid`, `redeemed`, `already_redeemed`, `expired`, `not_found`, `rate_limited`; гость — имя и `…1285`); QR гостя `VISIT-…` → экран гостя (`kind: "guest"`: попытка, до 5 призов к погашению). QR гостя не у барбершопа — 422, чужой или подделанный — 404 |
 | `POST /admin/redeem` `{code}` | погасить (commit, потом сообщение гостю «Приз получен») |
-| `GET /admin/guests/{id}` | экран гостя (только своего заведения, иначе 404) |
+| `GET /admin/guests?page=N` / `?q=…` | список гостей по 8 (сначала недавно игравшие, `summary`) или поиск: имя, @username, логин, цифры номера (до 10, `more`) |
+| `GET /admin/guests/{id}` | экран гостя (только своего заведения, иначе 404) + `card`: статус, игры, следующая игра, призы, последние 5 кодов |
 | `POST /admin/guests/{id}/visit` | отметить визит (барбершоп; повтор — 409 с причиной) |
 | `GET /admin/today` | «Сегодня»: игры, призы, погашено, новые гости, кто гасил; у барбершопа — визиты, по мастерам, повторные гости |
+| `GET /admin/games` | игры и призы (только `can.prizes`, иначе 403): включены ли игры, лимит и варианты, призы с шансом в %, редкостью, сроком, картинкой; предупреждения |
+| `POST /admin/games/{game}` `{enabled}` · `POST /admin/cooldown` `{seconds}` | включить/выключить игру (последнюю — нельзя, 422); лимит — только из списка, у барбершопа — 422 |
+| `POST /admin/prizes` `{title, weight, empty, ttl_days}` · `PATCH /admin/prizes/{id}` · `DELETE /admin/prizes/{id}` | новый приз, правка (всё проверяется до записи), выключение (последний — 422); чужой приз — 404. Важное — сообщение владельцу платформы, как из бота |
+| `PUT` / `DELETE /admin/prizes/{id}/image` | картинка приза телом запроса (JPG/PNG/WebP до 5 МБ, сжимается) |
+| `GET /admin/staff` · `DELETE /admin/staff/{telegram_id}` | сотрудники (`can.staff`); убрать (себя и суперадмина — нельзя, 409) |
+| `POST /admin/staff/invite` `{role}` | ссылка-приглашение `t.me/<бот>?start=inv_<токен>` (одноразовая, сутки; суперадмина — только владелец платформы). Бот принимает её в `/start` (`services/invites.py`) |
+| `GET` / `POST /admin/branding` `{palette, style, code_prefix}` · `PUT` / `DELETE /admin/branding/logo` | оформление (`can.branding`) |
+| `POST /admin/branding/custom` `{accent, rim, background, font}` · `DELETE /admin/branding/custom/{key}` · `PUT /admin/branding/custom/images/{key}` · `POST …/publish` · `POST …/discard` | своё оформление (`can.customize`): правки идут в черновик, гости видят после «Опубликовать»; предпросмотр — Mini App с `?preview=1` (заголовок `X-Preview`) |
 
 `game` — `wheel`, `cups` или `case`; другое значение — 422.
 

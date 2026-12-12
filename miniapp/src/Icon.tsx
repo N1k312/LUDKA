@@ -7,7 +7,8 @@ import type { GameType, Sector } from "./api";
 export type IconName =
   | "gamepad" | "gift" | "rules" | "volume" | "mute" | "offline" | "lock" | "alert" | "pause"
   | "tool" | "clock" | "back" | "qr" | "check" | "phone" | "x" | "trophy" | "retry"
-  | "wheel" | "cup" | "box" | "chevron" | "more" | "shield" | "trash" | "scan" | "briefcase";
+  | "wheel" | "cup" | "box" | "chevron" | "more" | "shield" | "trash" | "scan" | "briefcase"
+  | "users" | "palette" | "plus" | "image" | "link" | "chart" | "search";
 
 const PATHS: Record<IconName, ReactNode> = {
   gamepad: (
@@ -154,6 +155,41 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
       <path d="M3 3v5h5" />
+    </>
+  ),
+  users: (
+    <>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20c.6-3.6 3.2-6 6.5-6s5.9 2.4 6.5 6M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.4c2 .8 3.2 2.8 3.5 5.6" />
+    </>
+  ),
+  palette: (
+    <>
+      <path d="M12 3a9 9 0 0 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.2-1-1.6-1-2.6s.8-1.7 1.9-1.7H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z" />
+      <circle cx="7.5" cy="11" r="1" fill="currentColor" stroke="none" />
+      <circle cx="10" cy="7" r="1" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="7.5" r="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+  image: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="9" cy="9.5" r="1.8" />
+      <path d="m3 17 5-5 4 4 3-3 6 6" />
+    </>
+  ),
+  link: (
+    <>
+      <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+      <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+    </>
+  ),
+  chart: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
+  search: (
+    <>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m20 20-4.2-4.2" />
     </>
   ),
 };

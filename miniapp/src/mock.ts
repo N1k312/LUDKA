@@ -3,7 +3,10 @@
 // ?mock=offline (нет связи). Оформление клуба: &brand=neon|sunset|ocean|forest|gold (+ &logo); своё оформление: &custom, &custom=color, &font=russo|play|unbounded; &preview; тип заведения: &kind=coffee|barber; &staff — сотрудник (вкладка «Админ»).
 // В production-сборку не попадает (isMock ложен вне `npm run dev`).
 
-import type { Branding, CodeCheck, CustomBranding, Game, GameType, GuestView, Me, Prize, Sector, SpinResult, Style, Today, Words } from "./api";
+import type {
+  AdminPrize, Branding, BrandingState, CodeCheck, CustomBranding, Game, GameType, GamesState, GuestRow, GuestView, Me,
+  Prize, Sector, SpinResult, StaffState, Style, Today, Words,
+} from "./api";
 import { ApiError } from "./api";
 
 const params = new URLSearchParams(window.location.search);
@@ -140,7 +143,8 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
       branding,
       preview: params.has("preview"),
       visit: mockVisit,
-      staff: params.has("staff") ? { role: "admin", title: "админ" } : null,
+      staff: !params.has("staff") ? null
+        : params.get("staff") === "owner" ? { role: "superadmin", title: "суперадмин" } : { role: "admin", title: "админ" },
     };
     return me as T;
   }
@@ -212,8 +216,20 @@ const adminGuest = { id: 1, name: "Никита", username: "nikita", phone: "�
 let redeemed = false;
 let credit = false;
 
+const guestRows: GuestRow[] = [
+  { ...adminGuest, registered: true, status: "регистрация завершена", plays: 6, last_play: iso(Date.now() - DAY), active_codes: 1 },
+  { id: 2, name: "Аружан", username: "aru", phone: "…4410", club_login: params.get("kind") ? null : "aru_pro",
+    registered: true, status: "регистрация завершена", plays: 2, last_play: iso(Date.now() - 3 * DAY), active_codes: 0 },
+  { id: 3, name: "Дамир", username: null, phone: "—", club_login: null, registered: false,
+    status: "нет номера телефона", plays: 0, last_play: null, active_codes: 0 },
+];
+
 function guestView(): GuestView {
   return {
+    card: { ...guestRows[0], active_codes: redeemed ? 0 : 1, since: iso(Date.now() - 30 * DAY), redeemed: redeemed ? 3 : 2,
+      expired: 1, games_on: true, next_play: iso(Date.now() + 2 * DAY),
+      recent: [{ code: "GG-9QW2TR", title: "1 час игры", status: redeemed ? "redeemed" : "active", created_at: iso(Date.now() - DAY) },
+               { code: "GG-K7M2PA", title: "Напиток", status: "expired", created_at: iso(Date.now() - 20 * DAY) }] },
     kind: "guest", guest: adminGuest, after_visit: params.get("kind") === "barber",
     credit: credit ? { expires_at: iso(Date.now() + 14 * DAY) } : null,
     codes: redeemed ? [] : [{ code: "GG-9QW2TR", title: "1 час игры", expires_at: iso(Date.now() + 2 * DAY) }],
@@ -231,7 +247,158 @@ function codeCheck(code: string, result: CodeCheck["result"]): CodeCheck {
   };
 }
 
+// Игры и призы, сотрудники, оформление — состояние живёт до перезагрузки страницы.
+const barber = params.get("kind") === "barber";
+let games: GamesState = {
+  games: [{ type: "wheel", title: "Колесо", enabled: true }, { type: "cups", title: "Стаканчики", enabled: true },
+          { type: "case", title: "Кейс", enabled: false }],
+  after_visit: barber, visit_days: 14, cooldown_seconds: 7 * 86400,
+  cooldowns: [{ seconds: 86400, title: "1 день" }, { seconds: 3 * 86400, title: "3 дня" },
+              { seconds: 7 * 86400, title: "7 дней" }, { seconds: 30 * 86400, title: "30 дней" }],
+  prizes: [], warnings: [], max_prizes: 12, max_ttl_days: 365, example: "🎮 1 час игры",
+};
+let prizeRows: Omit<AdminPrize, "chance" | "rarity">[] = [
+  { id: 1, title: "1 час игры", emoji: "🎮", weight: 40, is_empty: false, ttl_days: 14, image_url: null },
+  { id: 2, title: "Напиток", emoji: "🥤", weight: 15, is_empty: false, ttl_days: 7, image_url: null },
+  { id: 3, title: "Ночной пакет", emoji: "🌙", weight: 5, is_empty: false, ttl_days: 14, image_url: null },
+  { id: 4, title: "Повезёт в следующий раз", emoji: "😔", weight: 40, is_empty: true, ttl_days: 14, image_url: null },
+];
+let nextPrizeId = 5;
+
+function gamesState(): GamesState {
+  const total = prizeRows.reduce((s, p) => s + p.weight, 0);
+  const prizes = prizeRows.map((p) => {
+    const share = total ? p.weight / total : 0;
+    const rarity = p.is_empty ? "empty" : share <= 0.05 ? "legendary" : share <= 0.2 ? "rare" : "common";
+    return { ...p, chance: Math.round(share * 1000) / 10, rarity } as AdminPrize;
+  });
+  return { ...games, prizes, warnings: total === 100 ? [] : [`Сумма шансов ${total}, а не 100: проценты пересчитаны автоматически.`] };
+}
+
+let staff: StaffState = {
+  items: [{ telegram_id: 1, name: "Вы", role: "owner", title: "суперадмин", me: true, removable: false },
+          { telegram_id: 2, name: "Аня (@anya)", role: "admin", title: "админ", me: false, removable: true }],
+  can_invite_owner: false, invite_hours: 24,
+};
+
+let brand: BrandingState = {
+  palette_matters: !barber, palettes: Object.entries(PALETTES).map(([key, p]) => ({ key, title: key, accent: p.accent })),
+  palette: "classic", style_choice: !params.get("kind"), style: mockStyle ?? "tiles",
+  styles: [{ key: "minimal", title: "Минимализм" }, { key: "tiles", title: "Плитка" }],
+  code_prefix: "GG", logo_url: null,
+  custom: { minimal: barber, has_draft: false, accent: null, rim: null,
+    background: barber ? null : { color: null, color2: null, image_url: null }, font: null,
+    fonts: [{ key: "russo", title: "Russo One — игровой" }, { key: "play", title: "Play — строгий" },
+            { key: "unbounded", title: "Unbounded — широкий" }],
+    images: [{ key: "cup", title: "Стаканчик", url: null }, { key: "hub", title: "Центр колеса", url: null }] },
+};
+
+function admin2<T>(method: string, path: string, body: unknown): T | undefined {
+  const owner = params.get("staff") === "owner";
+  const b = (body ?? {}) as Record<string, unknown>;
+  const forbid = (text: string) => { throw new ApiError(403, "forbidden", text); };
+  const image = () => (body instanceof Blob ? URL.createObjectURL(body) : null);
+  if (method === "GET" && path === "/admin/me") {
+    return { role: owner ? "superadmin" : "admin", after_visit: barber,
+      can: { prizes: owner, staff: owner, branding: owner || !barber, customize: owner } } as T;
+  }
+  if (method === "GET" && path.startsWith("/admin/guests?")) {
+    const q = new URLSearchParams(path.split("?")[1]).get("q")?.toLowerCase();
+    if (q) {
+      const items = guestRows.filter((g) => [g.name, g.username, g.club_login, g.phone].some((v) => v?.toLowerCase().includes(q)));
+      return { items, more: false } as T;
+    }
+    return { items: guestRows, page: 0, pages: 1, summary: { total: 3, registered: 2, with_prizes: 1 } } as T;
+  }
+  if (path.startsWith("/admin/games") || path.startsWith("/admin/prizes") || path === "/admin/cooldown") {
+    if (!owner) forbid("Игры и призы меняет суперадмин");
+    const id = Number(path.split("/")[3]);
+    const prize = prizeRows.find((p) => p.id === id);
+    if (method === "POST" && path.startsWith("/admin/games/")) {
+      games = { ...games, games: games.games.map((g) => (g.type === path.split("/")[3] ? { ...g, enabled: Boolean(b.enabled) } : g)) };
+      if (!games.games.some((g) => g.enabled)) {
+        games.games[0].enabled = true;
+        throw new ApiError(422, "game_error", "Хотя бы одна игра должна оставаться включённой");
+      }
+    } else if (path === "/admin/cooldown") {
+      games = { ...games, cooldown_seconds: Number(b.seconds) };
+    } else if (method === "POST" && path === "/admin/prizes") {
+      const title = String(b.title ?? "").trim();
+      const weight = Number(b.weight);
+      if (!b.empty && !title) throw new ApiError(422, "prize_error", "Название — от 1 до 128 символов");
+      if (!(weight >= 1)) throw new ApiError(422, "prize_error", "Шанс — целое число от 1 до 100000, например 20");
+      const [emoji, ...rest] = title.split(" ");
+      const hasEmoji = /\p{Extended_Pictographic}/u.test(emoji ?? "");
+      prizeRows = [...prizeRows, { id: nextPrizeId++, title: b.empty && !title ? "Повезёт в следующий раз" : hasEmoji ? rest.join(" ") : title,
+        emoji: hasEmoji ? emoji : b.empty ? "😔" : null, weight, is_empty: Boolean(b.empty), ttl_days: Number(b.ttl_days ?? 14), image_url: null }];
+    } else if (prize && method === "PATCH") {
+      prizeRows = prizeRows.map((p) => (p.id === id ? { ...p, ...(b.title ? { title: String(b.title) } : {}),
+        ...(b.weight ? { weight: Number(b.weight) } : {}), ...(b.ttl_days ? { ttl_days: Number(b.ttl_days) } : {}) } : p));
+    } else if (prize && method === "DELETE" && path.endsWith("/image")) {
+      prizeRows = prizeRows.map((p) => (p.id === id ? { ...p, image_url: null } : p));
+    } else if (prize && method === "PUT") {
+      prizeRows = prizeRows.map((p) => (p.id === id ? { ...p, image_url: image() } : p));
+    } else if (prize && method === "DELETE") {
+      if (prizeRows.filter((p) => !p.is_empty).length === 1 && !prize.is_empty) {
+        throw new ApiError(422, "prize_error", "Нельзя выключить последний приз с промокодом: останутся только пустые");
+      }
+      prizeRows = prizeRows.filter((p) => p.id !== id);
+    } else if (method !== "GET") {
+      throw new ApiError(404, "prize_not_found", "Приз не найден");
+    }
+    return gamesState() as T;
+  }
+  if (path.startsWith("/admin/staff")) {
+    if (!owner) forbid("Сотрудниками управляет суперадмин");
+    if (method === "POST") {
+      return { link: "https://t.me/test_club_bot?start=inv_Q2x5mN8pR4tV7wZ1aB3cD", expires_at: iso(Date.now() + DAY) } as T;
+    }
+    if (method === "DELETE") staff = { ...staff, items: staff.items.filter((s) => s.telegram_id !== Number(path.split("/")[3])) };
+    return staff as T;
+  }
+  if (path.startsWith("/admin/branding")) {
+    if (!owner && barber) forbid("Оформление этого заведения меняет суперадмин");
+    const c = brand.custom!;
+    const draft = (values: Partial<NonNullable<BrandingState["custom"]>>) => {
+      if (!owner) forbid("Своё оформление меняет суперадмин");
+      brand = { ...brand, custom: { ...c, ...values, has_draft: true } };
+    };
+    if (method === "POST" && path === "/admin/branding") {
+      if (b.code_prefix !== undefined && !/^[A-Z]{2,4}$/.test(String(b.code_prefix))) {
+        throw new ApiError(422, "branding_error", "Префикс — от 2 до 4 латинских букв, например CA");
+      }
+      brand = { ...brand, ...(b as Partial<BrandingState>) };
+    } else if (path === "/admin/branding/logo") {
+      brand = { ...brand, logo_url: method === "PUT" ? image() : null };
+    } else if (path === "/admin/branding/custom") {
+      if (b.accent) draft({ accent: String(b.accent) });
+      if (b.rim) draft({ rim: String(b.rim) });
+      if (b.background) draft({ background: { color: String(b.background), color2: null, image_url: null } });
+      if (b.font) draft({ font: String(b.font) });
+    } else if (path.startsWith("/admin/branding/custom/images/")) {
+      const key = path.split("/").pop();
+      if (key === "bg_image") draft({ background: { color: null, color2: null, image_url: image() } });
+      else draft({ images: c.images.map((i) => (i.key === key ? { ...i, url: image() } : i)) });
+    } else if (method === "DELETE" && path.startsWith("/admin/branding/custom/")) {
+      const key = path.split("/").pop()!;
+      if (key === "font" || key === "accent" || key === "rim") draft({ [key]: null });
+      else if (key === "background" || key === "bg_image") draft({ background: { color: null, color2: null, image_url: null } });
+      else draft({ images: c.images.map((i) => (i.key === key ? { ...i, url: null } : i)) });
+    } else if (path.endsWith("/publish")) {
+      if (!c.has_draft) throw new ApiError(409, "nothing_to_publish", "Изменений нет — публиковать нечего");
+      brand = { ...brand, custom: { ...c, has_draft: false } };
+    } else if (path.endsWith("/discard")) {
+      brand = { ...brand, custom: { ...c, has_draft: false } };
+    }
+    return { ...brand, custom: owner ? brand.custom : null } as T;
+  }
+  return undefined;
+}
+
 function mockAdmin<T>(key: string, body: unknown): T {
+  const [method, path] = key.split(" ");
+  const extra = admin2<T>(method, path, body);
+  if (extra !== undefined) return extra;
   const b = (body ?? {}) as { text?: string; code?: string };
   if (key === "POST /admin/scan") {
     const text = (b.text ?? "").trim().toUpperCase();

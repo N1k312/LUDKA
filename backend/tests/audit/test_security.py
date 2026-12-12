@@ -52,7 +52,16 @@ ENDPOINTS = [("GET", "/api/me"), ("GET", "/api/wheel"), ("POST", "/api/spin"), (
              ("GET", "/api/games/wheel"), ("GET", "/api/games/cups"), ("POST", "/api/play/case"),
              ("GET", "/api/prizes"), ("GET", "/api/rules"), ("GET", "/api/privacy"), ("POST", "/api/forget"), ("POST", "/api/login"),
              ("GET", "/api/admin/me"), ("POST", "/api/admin/scan"), ("POST", "/api/admin/redeem"),
-             ("GET", "/api/admin/guests/1"), ("POST", "/api/admin/guests/1/visit"), ("GET", "/api/admin/today")]
+             ("GET", "/api/admin/guests/1"), ("POST", "/api/admin/guests/1/visit"), ("GET", "/api/admin/today"),
+             ("GET", "/api/admin/guests"), ("GET", "/api/admin/games"), ("POST", "/api/admin/games/wheel"),
+             ("POST", "/api/admin/cooldown"), ("POST", "/api/admin/prizes"), ("PATCH", "/api/admin/prizes/1"),
+             ("DELETE", "/api/admin/prizes/1"), ("PUT", "/api/admin/prizes/1/image"),
+             ("DELETE", "/api/admin/prizes/1/image"), ("GET", "/api/admin/staff"), ("POST", "/api/admin/staff/invite"),
+             ("DELETE", "/api/admin/staff/1"), ("GET", "/api/admin/branding"), ("POST", "/api/admin/branding"),
+             ("PUT", "/api/admin/branding/logo"), ("DELETE", "/api/admin/branding/logo"),
+             ("POST", "/api/admin/branding/custom"), ("DELETE", "/api/admin/branding/custom/accent"),
+             ("PUT", "/api/admin/branding/custom/images/cup"), ("POST", "/api/admin/branding/custom/publish"),
+             ("POST", "/api/admin/branding/custom/discard")]
 
 
 async def guest_with_code(session, club) -> PrizeCode:

@@ -16,7 +16,8 @@
 | `src/Icon.tsx` | свои SVG-иконки (`Icon`, `PrizeIcon`) и картинки игр (`GameArt`, `CupArt`, `CaseArt`) — **вместо эмодзи** |
 | `src/Prizes.tsx` | «Мои призы», сортировка, QR на весь экран (`QrModal`) |
 | `src/More.tsx` | вкладка «Ещё»: правила, «Мои данные» (`/api/privacy`), «Удалить мои данные» (`/api/forget`) с подтверждением |
-| `src/Admin.tsx` | вкладка «Админ» (только при `me.staff`): касса — сканер `showScanQrPopup` → `/api/admin/scan`, ввод кода, «Погасить», экран гостя и «Отметить визит»; «Сегодня». Эмодзи здесь не нужны — те же иконки |
+| `src/Admin.tsx` | вкладка «Админ» (только при `me.staff`): касса — сканер `showScanQrPopup` → `/api/admin/scan`, ввод кода, «Погасить», экран гостя и «Отметить визит»; меню разделов по `can` из `/api/admin/me`; «Сегодня». Эмодзи здесь не нужны — те же иконки |
+| `src/AdminPanel.tsx` | разделы: «Гости», «Игры и призы», «Сотрудники» (ссылка-приглашение, `shareLink`), «Оформление» (черновик, `setPreview` → `?preview=1`). Картинки — `File` телом запроса |
 | `src/Scanner.tsx` | режим `?scan=1` для админа: сканер Telegram → `sendData` боту (промокод или QR гостя `VISIT-…` для отметки визита) |
 | `src/api.ts` | запросы с `initData` и `X-Bot-Id`, типы, `shareContact()` |
 | `src/telegram.ts` | типы `Telegram.WebApp`, `haptic`, `goFullscreen`, `reducedMotion` |
@@ -25,7 +26,7 @@
 
 ## Проверка в браузере без Telegram
 
-`npm run dev`, затем `http://127.0.0.1:5173/app/?mock`. Варианты: `?mock=unregistered`, `=unavailable`, `=cooldown`, `=slow`, `=offline`; оформление клуба: `&brand=neon|sunset|ocean|forest|gold` и `&logo`; своё оформление: `&custom`, `&custom=color`, `&font=russo|play|unbounded`; `&preview` — предпросмотр; тип заведения: `&kind=coffee|barber` (вид «Минимализм»; барбершоп — экран «после визита», `&visit=credit` — попытка есть), вид принудительно — `&style=minimal|tiles`; вкладка: `&tab=prizes`; сотрудник — `&staff` (вкладка «Админ», `&tab=admin`), «Ещё» — `&tab=more`. В браузерном превью панель может быть скрыта — анимации там идут медленно, скриншоты запаздывают; надёжнее `get_page_text`.
+`npm run dev`, затем `http://127.0.0.1:5173/app/?mock`. Варианты: `?mock=unregistered`, `=unavailable`, `=cooldown`, `=slow`, `=offline`; оформление клуба: `&brand=neon|sunset|ocean|forest|gold` и `&logo`; своё оформление: `&custom`, `&custom=color`, `&font=russo|play|unbounded`; `&preview` — предпросмотр; тип заведения: `&kind=coffee|barber` (вид «Минимализм»; барбершоп — экран «после визита», `&visit=credit` — попытка есть), вид принудительно — `&style=minimal|tiles`; вкладка: `&tab=prizes`; сотрудник — `&staff` (вкладка «Админ», `&tab=admin`; `&staff=owner` — суперадмин со всеми разделами), «Ещё» — `&tab=more`. В браузерном превью панель может быть скрыта — анимации там идут медленно, скриншоты запаздывают; надёжнее `get_page_text`.
 
 ## Правила
 

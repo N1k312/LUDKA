@@ -16,7 +16,7 @@ from aiogram import F, Router, html
 from contextlib import suppress
 
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.filters import Command, CommandStart
+from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (
     CallbackQuery,
     InlineKeyboardButton,
@@ -30,7 +30,9 @@ from aiogram.types import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models import Club, Guest
+from app.models import Club, Guest, StaffRole
+from app.services import invites
+from app.services.staff import Person, StaffError
 from app.services.business import after_visit, club_login, profile_of
 from app.services.forget import forget_guest, privacy_sections
 from app.services.guests import (
@@ -178,6 +180,25 @@ async def continue_registration(message: Message, club: Club, guest: Guest) -> N
         await message.answer(LOGIN_ASK)
     else:
         await message.answer(welcome_text(club), reply_markup=play_keyboard(message.bot.id))
+
+
+@router.message(CommandStart(deep_link=True, magic=F.args.startswith(invites.PREFIX)))
+async def accept_invite(message: Message, club: Club, db: AsyncSession, command: CommandObject) -> None:
+    """Ссылка-приглашение в сотрудники из админ-панели Mini App (services/invites.py)."""
+    from app.bots.admin import greet_new_staff  # admin.py импортирует этот модуль
+
+    token = invites.token_from(command.args)
+    user = message.from_user
+    try:
+        if token is None:
+            raise StaffError("Приглашение недействительно. Попросите новую ссылку.")
+        async with db.begin_nested():  # отказ откатывает только приглашение
+            role = await invites.accept(db, club, token, Person(user.id, user.first_name, user.username))
+    except StaffError as e:
+        await message.answer(f"⛔ {html.quote(str(e))}")
+        return
+    await db.commit()  # сначала база, потом Telegram
+    await greet_new_staff(message.bot, club, user.id, "суперадмин" if role == StaffRole.OWNER else "админ")
 
 
 @router.message(CommandStart())

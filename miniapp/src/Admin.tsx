@@ -1,16 +1,46 @@
-// Админ-панель в Mini App (вкладка «Админ», видна только сотрудникам): касса и «Сегодня».
+// Админ-панель в Mini App (вкладка «Админ», видна только сотрудникам): касса, «Сегодня» и меню разделов —
+// гости, игры и призы, сотрудники, оформление (AdminPanel.tsx; видны по правам из /api/admin/me).
 // Сканер Telegram → /api/admin/scan: промокод — проверка и «Погасить», QR гостя барбершопа — визит и его призы.
 // Права и всё решение — на сервере (/api/admin/*); здесь только экран.
 
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { ApiError, api, type AdminGuest, type CodeCheck, type GuestView, type Me, type ScanResult, type Today } from "./api";
+import { ApiError, api, type AdminCan, type AdminGuest, type CodeCheck, type GuestView, type Me, type ScanResult, type Today } from "./api";
+import { BrandingPage, GamesPage, GuestsPage, StaffPage, setPreview } from "./AdminPanel";
 import { formatDate } from "./format";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 import { haptic, tg } from "./telegram";
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : "Что-то пошло не так, попробуйте ещё раз");
 
+type Section = "home" | "guests" | "games" | "staff" | "branding";
+
 export function AdminTab({ me }: { me: Me }) {
+  const [section, setSection] = useState<Section>("home");
+  const [can, setCan] = useState<AdminCan | null>(null);
+  useEffect(() => {
+    api.admin.me().then((r) => setCan(r.can), () => undefined);
+  }, []);
+  useEffect(() => { window.scrollTo(0, 0); }, [section]);
+
+  const home = () => setSection("home");
+  if (section === "guests") return <GuestsPage me={me} onBack={home} />;
+  if (section === "games") return <GamesPage onBack={home} />;
+  if (section === "staff") return <StaffPage me={me} onBack={home} />;
+  if (section === "branding") return <BrandingPage onBack={home} />;
+  return <Cashier me={me} can={can} onOpen={setSection} />;
+}
+
+function MenuRow({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }) {
+  return (
+    <button className="list-row" onClick={onClick}>
+      <Icon name={icon} size={20} />
+      <span className="game-row-title">{label}</span>
+      <Icon name="chevron" size={18} className="game-row-chevron" />
+    </button>
+  );
+}
+
+function Cashier({ me, can, onOpen }: { me: Me; can: AdminCan | null; onOpen: (s: Section) => void }) {
   const tz = me.club.timezone;
   const [result, setResult] = useState<ScanResult | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -105,11 +135,19 @@ export function AdminTab({ me }: { me: Me }) {
           onRedeem={(c) => redeem(c, result.guest.id)} />
       )}
 
-      <TodayCard today={today} onRefresh={loadToday} />
+      {me.preview && (
+        <button className="button button-secondary" onClick={() => setPreview(false)}>Выйти из предпросмотра</button>
+      )}
 
-      <p className="muted admin-footer">
-        Гости, игры и призы, сотрудники и оформление — пока в чате с ботом: команда /admin.
-      </p>
+      <div className="list-caption">Управление</div>
+      <div className="list-group">
+        <MenuRow icon="users" label="Гости" onClick={() => onOpen("guests")} />
+        {can?.prizes && <MenuRow icon="gift" label="Игры и призы" onClick={() => onOpen("games")} />}
+        {can?.staff && <MenuRow icon="briefcase" label="Сотрудники" onClick={() => onOpen("staff")} />}
+        {can?.branding && <MenuRow icon="palette" label="Оформление" onClick={() => onOpen("branding")} />}
+      </div>
+
+      <TodayCard today={today} onRefresh={loadToday} />
     </div>
   );
 }
@@ -159,7 +197,7 @@ function CodeCard({ r, tz, busy, onRedeem }: { r: CodeCheck; tz: string; busy: b
   );
 }
 
-function GuestCard({ v, tz, busy, onVisit, onRedeem }: {
+export function GuestCard({ v, tz, busy, onVisit, onRedeem }: {
   v: GuestView; tz: string; busy: boolean; onVisit: () => void; onRedeem: (code: string) => void;
 }) {
   return (
@@ -190,7 +228,7 @@ function GuestCard({ v, tz, busy, onVisit, onRedeem }: {
           </div>
         ))
       )}
-      {v.more_codes > 0 && <p className="muted">…и ещё {v.more_codes} — в боте, «Гости».</p>}
+      {v.more_codes > 0 && <p className="muted">…и ещё {v.more_codes}: погасите первые, остальные появятся.</p>}
     </section>
   );
 }
