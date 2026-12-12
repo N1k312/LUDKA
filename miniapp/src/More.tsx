@@ -88,7 +88,7 @@ export function LoginForm({ initial = "", button, onSaved }: { initial?: string;
         className="input"
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        placeholder="Например, nikita_77"
+        placeholder="Ваш логин"
         autoCapitalize="none"
         autoComplete="username"
         spellCheck={false}
