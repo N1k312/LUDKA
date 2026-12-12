@@ -22,7 +22,10 @@
 		# Хэшированные файлы сборки кэшируются надолго, index.html — нет.
 		@assets path /assets/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
-		header /index.html Cache-Control "no-cache"
+		# Страница открывается как /app/?bot=…, а не /index.html: header срабатывает до try_files,
+		# поэтому «не кэшировать» — всё, кроме assets, иначе Telegram показывает старую версию.
+		@page not path /assets/*
+		header @page Cache-Control "no-cache"
 		try_files {path} /index.html
 		file_server
 	}

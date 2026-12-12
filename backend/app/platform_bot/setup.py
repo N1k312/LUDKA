@@ -8,7 +8,7 @@ import hmac
 import logging
 
 from aiogram import Bot
-from aiogram.types import BotCommand
+from aiogram.types import BotCommand, MenuButtonWebApp, WebAppInfo
 
 from app.bots.registry import registry
 from app.config import get_settings
@@ -43,6 +43,9 @@ async def configure_platform_bot() -> bool:
         url=f"{settings.base_url}{WEBHOOK_PATH}",
         secret_token=webhook_secret(),
         allowed_updates=["message", "callback_query"],
+    )
+    await bot.set_chat_menu_button(
+        menu_button=MenuButtonWebApp(text="Пульт", web_app=WebAppInfo(url=settings.platform_webapp_url))
     )
     await bot.set_my_commands([
         BotCommand(command="start", description="Главное меню"),

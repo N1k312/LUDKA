@@ -4,7 +4,7 @@
 
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
-  ApiError, api, type AdminPrize, type BrandingState, type GamesState, type GuestList, type GuestView, type Me,
+  ApiError, api, type AdminPrize, type BrandingState, type GamesState, type GuestList, type GuestView,
   type StaffState,
 } from "./api";
 import { GuestCard } from "./Admin";
@@ -16,7 +16,7 @@ import { confirmAction, haptic, shareLink } from "./telegram";
 const message = (e: unknown) => (e instanceof ApiError ? e.message : "Что-то пошло не так, попробуйте ещё раз");
 
 /** Запрос с «занято» и ошибкой: run(() => api...) → результат или undefined при ошибке. */
-function useAction() {
+export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = useCallback(async <T,>(action: () => Promise<T>): Promise<T | undefined> => {
@@ -37,7 +37,7 @@ function useAction() {
   return { busy, error, setError, run };
 }
 
-function Page({ title, onBack, back = "Админ", children }: {
+export function Page({ title, onBack, back = "Админ", children }: {
   title: string; onBack: () => void; back?: string; children: ReactNode;
 }) {
   return (
@@ -49,12 +49,12 @@ function Page({ title, onBack, back = "Админ", children }: {
   );
 }
 
-function Loading() {
+export function Loading() {
   return <><div className="sk sk-card" /><div className="sk sk-card" /></>;
 }
 
 /** Выбор картинки с телефона: JPG, PNG или WebP до 5 МБ (сервер проверит и сожмёт). */
-function PickImage({ label, busy, onPick }: { label: string; busy: boolean; onPick: (file: File) => void }) {
+export function PickImage({ label, busy, onPick }: { label: string; busy: boolean; onPick: (file: File) => void }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -72,7 +72,10 @@ function PickImage({ label, busy, onPick }: { label: string; busy: boolean; onPi
 
 // --- Гости ---------------------------------------------------------------------------------------
 
-export function GuestsPage({ me, onBack }: { me: Me; onBack: () => void }) {
+/** back — подпись ссылки «Назад»; onReset — пульт: «Сбросить регистрацию» в карточке гостя. */
+export function GuestsPage({ tz, onBack, back, onReset }: {
+  tz: string; onBack: () => void; back?: string; onReset?: (guestId: number) => Promise<boolean>;
+}) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
   const [list, setList] = useState<GuestList | null>(null);
@@ -87,10 +90,10 @@ export function GuestsPage({ me, onBack }: { me: Me; onBack: () => void }) {
     return () => { alive = false; clearTimeout(timer); };
   }, [page, query, openId]);
 
-  if (openId !== null) return <GuestPage id={openId} me={me} onBack={() => setOpenId(null)} />;
+  if (openId !== null) return <GuestPage id={openId} tz={tz} onReset={onReset} onBack={() => setOpenId(null)} />;
 
   return (
-    <Page title="Гости" onBack={onBack}>
+    <Page title="Гости" onBack={onBack} back={back}>
       {list?.summary && (
         <p className="muted admin-role">
           Всего {list.summary.total} · зарегистрированы {list.summary.registered} · с призами {list.summary.with_prizes}
@@ -139,8 +142,9 @@ export function GuestsPage({ me, onBack }: { me: Me; onBack: () => void }) {
 
 const CODE_STATUS = { active: "активен", redeemed: "погашен", expired: "истёк" } as const;
 
-function GuestPage({ id, me, onBack }: { id: number; me: Me; onBack: () => void }) {
-  const tz = me.club.timezone;
+function GuestPage({ id, tz, onBack, onReset }: {
+  id: number; tz: string; onBack: () => void; onReset?: (guestId: number) => Promise<boolean>;
+}) {
   const [view, setView] = useState<GuestView | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const { busy, error, run } = useAction();
@@ -195,6 +199,16 @@ function GuestPage({ id, me, onBack }: { id: number; me: Me; onBack: () => void 
               )}
             </section>
           )}
+          {onReset && (
+            <button className="button button-secondary" disabled={busy} onClick={async () => {
+              if (!(await confirmAction("Сбросить регистрацию гостя? Номер и согласие снимутся, игры и призы останутся."))) return;
+              if (await onReset(id)) {
+                setNote("Регистрация сброшена: при следующем входе гость снова поделится номером.");
+                const v = await run(() => api.admin.guest(id));
+                if (v) setView(v);
+              }
+            }}>Сбросить регистрацию</button>
+          )}
         </>
       )}
     </Page>
@@ -203,7 +217,7 @@ function GuestPage({ id, me, onBack }: { id: number; me: Me; onBack: () => void 
 
 // --- Игры и призы --------------------------------------------------------------------------------
 
-export function GamesPage({ onBack }: { onBack: () => void }) {
+export function GamesPage({ onBack, back }: { onBack: () => void; back?: string }) {
   const [state, setState] = useState<GamesState | null>(null);
   const [editing, setEditing] = useState<AdminPrize | "new" | null>(null);
   const { busy, error, run } = useAction();
@@ -228,7 +242,7 @@ export function GamesPage({ onBack }: { onBack: () => void }) {
 
   const total = state?.prizes.reduce((sum, p) => sum + p.weight, 0) ?? 0;
   return (
-    <Page title="Игры и призы" onBack={onBack}>
+    <Page title="Игры и призы" onBack={onBack} back={back}>
       {error && <p className="error-text">{error}</p>}
       {!state ? <Loading /> : (
         <>
@@ -384,7 +398,9 @@ function PrizeForm({ state, prize, onBack, onDone, onState }: {
 
 // --- Сотрудники ----------------------------------------------------------------------------------
 
-export function StaffPage({ me, onBack }: { me: Me; onBack: () => void }) {
+export function StaffPage({ tz, clubName, onBack, back }: {
+  tz: string; clubName: string; onBack: () => void; back?: string;
+}) {
   const [state, setState] = useState<StaffState | null>(null);
   const [invite, setInvite] = useState<{ link: string; expires_at: string; owner: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -416,7 +432,7 @@ export function StaffPage({ me, onBack }: { me: Me; onBack: () => void }) {
   };
 
   return (
-    <Page title="Сотрудники" onBack={onBack}>
+    <Page title="Сотрудники" onBack={onBack} back={back}>
       {error && <p className="error-text">{error}</p>}
       {!state ? <Loading /> : (
         <>
@@ -443,10 +459,10 @@ export function StaffPage({ me, onBack }: { me: Me; onBack: () => void }) {
               <div className="admin-status">Ссылка-приглашение готова</div>
               <p className="muted">
                 Отправьте её человеку: он откроет бота и станет {invite.owner ? "суперадмином" : "админом"}.
-                Ссылка одноразовая, действует до {formatDate(invite.expires_at, me.club.timezone)}.
+                Ссылка одноразовая, действует до {formatDate(invite.expires_at, tz)}.
               </p>
               <div className="code admin-link">{invite.link}</div>
-              <button className="button" onClick={() => shareLink(invite.link, `Приглашение в сотрудники: ${me.club.name}`)}>
+              <button className="button" onClick={() => shareLink(invite.link, `Приглашение в сотрудники: ${clubName}`)}>
                 <Icon name="link" size={18} /> Отправить в Telegram
               </button>
               <button className="button button-secondary" onClick={copy}>{copied ? "Скопировано" : "Скопировать"}</button>
@@ -484,7 +500,7 @@ export function setPreview(on: boolean) {
   window.location.replace(url.toString());
 }
 
-export function BrandingPage({ onBack }: { onBack: () => void }) {
+export function BrandingPage({ onBack, back }: { onBack: () => void; back?: string }) {
   const [state, setState] = useState<BrandingState | null>(null);
   const [prefix, setPrefix] = useState("");
   const { busy, error, run } = useAction();
@@ -497,7 +513,7 @@ export function BrandingPage({ onBack }: { onBack: () => void }) {
 
   const c = state?.custom;
   return (
-    <Page title="Оформление" onBack={onBack}>
+    <Page title="Оформление" onBack={onBack} back={back}>
       {error && <p className="error-text">{error}</p>}
       {!state ? <Loading /> : (
         <>

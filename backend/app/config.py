@@ -56,6 +56,11 @@ class Settings(BaseSettings):
         """
         return f"{self.webapp_url}?bot={bot_id}"
 
+    @property
+    def platform_webapp_url(self) -> str:
+        """Пульт в Mini App: initData подписан токеном бота платформы (routes/platform_auth.py)."""
+        return f"{self.webapp_url}?platform=1"
+
 
 @lru_cache
 def get_settings() -> Settings:

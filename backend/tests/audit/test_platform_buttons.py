@@ -92,7 +92,8 @@ async def test_home_lists_clubs_and_what_needs_attention(session, pbot, telegram
         assert "Должник — не оплачено" in text and "(5 дн.)" in text
         assert "Без бота — бот не подключён; нет призов" in text and "Порядок —" not in text
         buttons = labels(telegram)
-        assert buttons[:2] == ["⚠️ 🎮 Должник", "⚠️ 🎮 Без бота"]  # проблемные — первыми
+        assert buttons[0] == "📱 Открыть пульт в приложении"
+        assert buttons[1:3] == ["⚠️ 🎮 Должник", "⚠️ 🎮 Без бота"]  # проблемные — первыми
         assert "🟢 🎮 Порядок" in buttons and buttons[-1] == "➕ Новое заведение"
     assert no_bot.id
 

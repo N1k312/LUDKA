@@ -1925,3 +1925,11 @@ button.admin-row {
 .login-form .button {
   margin-top: 8px;
 }
+
+/* --- Пульт владельца платформы (Platform.tsx) --- */
+.text-warn { color: #ffb03b; }
+.platform .admin-row-sub { white-space: normal; }
+.platform-qr { display: block; width: min(100%, 320px); margin: 0 auto 12px; border-radius: 16px; background: #fff; }
+.textarea { min-height: 220px; resize: vertical; font: inherit; line-height: 1.45; }
+.platform-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; }
+.platform-legend .rarity-dot { display: inline-block; width: 8px; height: 8px; vertical-align: middle; }

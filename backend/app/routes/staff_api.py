@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Header, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,9 +19,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.bots.admin import VISIT_CODES_SHOWN, notify_guest_credit, notify_guest_redeemed
 from app.bots.prize_editor import CLUB_COOLDOWNS, notify_platform
 from app.bots.setup import reset_commands
+from app.bots.registry import registry
 from app.db import get_session
-from app.models import MAX_BIGINT, Club, ClubBot, GameType, Guest, PrizeOption, RedemptionResult, StaffRole
+from app.models import MAX_BIGINT, BotStatus, Club, ClubBot, GameType, Guest, PrizeOption, RedemptionResult, StaffRole
 from app.routes.miniapp import MiniAppContext, api_error, miniapp_context
+from app.routes.platform_auth import platform_user
 from app.services import branding, clubs, custom_branding, guest_list, images, invites, stats, visits
 from app.services import prizes as prize_service
 from app.services.branding import BrandingError
@@ -53,9 +55,21 @@ class StaffContext(MiniAppContext):
 
 
 async def staff_context(
-    ctx: Annotated[MiniAppContext, Depends(miniapp_context)],
     db: Annotated[AsyncSession, Depends(get_session)],
+    authorization: Annotated[str | None, Header()] = None,
+    x_bot_id: Annotated[int | None, Header()] = None,
+    x_platform: Annotated[str | None, Header()] = None,
+    x_club_id: Annotated[int | None, Header()] = None,
 ) -> StaffContext:
+    if x_platform == "1":  # пульт в Mini App: владелец платформы выбирает заведение сам
+        user = platform_user(authorization)
+        club = await db.get(Club, x_club_id) if x_club_id and 0 < x_club_id <= MAX_BIGINT else None
+        if club is None:
+            raise api_error(404, "club_not_found", "Заведение не найдено")
+        club_bot = await db.scalar(select(ClubBot).where(ClubBot.club_id == club.id))
+        bot = registry.get(club_bot) if club_bot and club_bot.status == BotStatus.ACTIVE else None
+        return StaffContext(club=club, bot=bot, user=user, guest=None, role=Role.PLATFORM_OWNER)
+    ctx = await miniapp_context(db, authorization, x_bot_id)
     role = await role_in_club(db, ctx.club, ctx.user.id)
     if role is None:
         raise api_error(403, "forbidden", "Это раздел для сотрудников")
@@ -180,7 +194,7 @@ async def scan(body: ScanRequest, ctx: Staff, db: Db) -> dict:
 async def redeem(body: CodeRequest, ctx: Staff, db: Db) -> dict:
     outcome = await redeem_code(db, ctx.club, ctx.user.id, body.code)
     await db.commit()  # погашение сохраняется до сообщения гостю
-    if outcome.result == RedemptionResult.REDEEMED:
+    if outcome.result == RedemptionResult.REDEEMED and ctx.bot is not None:
         await notify_guest_redeemed(ctx.bot, outcome, ctx.club)
     return await outcome_json(db, ctx.club, outcome, ctx.user.id)
 
@@ -200,7 +214,8 @@ async def visit(guest_id: int, ctx: Staff, db: Db) -> dict:
     except visits.VisitError as e:
         raise api_error(409, "visit_refused", str(e)) from None
     await db.commit()  # попытка сохраняется до сообщения гостю
-    await notify_guest_credit(ctx.bot, guest, ctx.club, credit)
+    if ctx.bot is not None:
+        await notify_guest_credit(ctx.bot, guest, ctx.club, credit)
     return await guest_view(db, ctx.club, guest)
 
 
@@ -473,6 +488,8 @@ async def staff_list(ctx: Staff, db: Db) -> dict:
 async def staff_invite(body: InviteRequest, ctx: Staff, db: Db) -> dict:
     staff_manager(ctx)
     club_bot = await db.scalar(select(ClubBot).where(ClubBot.club_id == ctx.club.id))
+    if club_bot is None:
+        raise api_error(422, "no_bot", "Сначала подключите бота заведения")
     try:
         token, expires_at = await invites.create(db, ctx.club, ctx.role, ctx.user.id, body.role)
     except StaffError as e:
@@ -492,8 +509,9 @@ async def staff_remove(telegram_id: int, ctx: Staff, db: Db) -> dict:
     except StaffError as e:
         raise api_error(409, "staff_refused", str(e)) from None
     await db.commit()
-    with suppress(Exception):  # меню команд — не главное: сотрудника в базе уже нет
-        await reset_commands(ctx.bot, telegram_id)
+    if ctx.bot is not None:
+        with suppress(Exception):  # меню команд — не главное: сотрудника в базе уже нет
+            await reset_commands(ctx.bot, telegram_id)
     return await staff_state(db, ctx)
 
 

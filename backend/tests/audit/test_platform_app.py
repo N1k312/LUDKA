@@ -1,0 +1,171 @@
+"""Пульт в Mini App: вход из бота-пульта (initData подписан токеном бота платформы), только владельцу.
+
+Список заведений, новое заведение, карточка, тип, бот, оплата, доступ, правила, QR, сброс данных;
+разделы заведения — /api/admin/* с X-Club-Id от имени владельца платформы.
+"""
+
+import pytest
+from aiogram import methods
+from sqlalchemy import select
+
+from app.models import Club, ClubBot, ClubStaff, Guest, Payment, StaffRole
+from tests.audit.conftest import OWNER, PLATFORM_TOKEN, TOKEN_A, TOKEN_B, club_with_bot, register
+from tests.audit.conftest import say
+from tests.botkit import BotClient
+from tests.test_miniapp import init_data
+
+STRANGER = 7777
+NEW_TOKEN = "111222333:AANewClubBotTokenForTests_abcdefghij"
+
+
+def p(user_id: int = OWNER, club_id: int | None = None) -> dict:
+    h = {"Authorization": f"tma {init_data(PLATFORM_TOKEN, user_id=user_id)}", "X-Platform": "1"}
+    if club_id is not None:
+        h["X-Club-Id"] = str(club_id)
+    return h
+
+
+ENDPOINTS = [
+    ("GET", "/api/platform/me"), ("GET", "/api/platform/clubs"), ("POST", "/api/platform/clubs"),
+    ("GET", "/api/platform/clubs/1"), ("POST", "/api/platform/clubs/1/kind"), ("POST", "/api/platform/clubs/1/bot"),
+    ("GET", "/api/platform/clubs/1/billing"), ("POST", "/api/platform/clubs/1/extend"),
+    ("POST", "/api/platform/clubs/1/access"), ("PUT", "/api/platform/clubs/1/rules"),
+    ("GET", "/api/platform/clubs/1/qr"), ("GET", "/api/platform/clubs/1/data"),
+    ("POST", "/api/platform/clubs/1/reset-waits"), ("POST", "/api/platform/clubs/1/guests/1/reset-registration"),
+    ("POST", "/api/platform/clubs/1/wipe"),
+]
+
+
+@pytest.mark.parametrize("method,path", ENDPOINTS)
+async def test_only_platform_owner(session, telegram, client, platform_on, method, path):
+    await club_with_bot(session, "А", TOKEN_A)
+    assert (await client.request(method, path, json={})).status_code == 401
+    assert (await client.request(method, path, headers=p(STRANGER), json={})).status_code == 403
+    club_signed = {"Authorization": f"tma {init_data(TOKEN_A, user_id=OWNER)}", "X-Platform": "1"}
+    assert (await client.request(method, path, headers=club_signed, json={})).status_code == 401
+
+
+async def test_pult_off_without_platform_bot(session, telegram, client, monkeypatch):
+    """Бот платформы не задан — пульт в Mini App закрыт для всех."""
+    r = await client.get("/api/platform/me", headers=p())
+    assert r.status_code == 401
+
+
+async def test_admin_api_through_pult(session, telegram, client, platform_on):
+    club, _ = await club_with_bot(session, "А", TOKEN_A)
+    me = (await client.get("/api/admin/me", headers=p(club_id=club.id))).json()
+    assert me["role"] == "platform_owner" and all(me["can"].values())
+    assert (await client.get("/api/admin/games", headers=p(club_id=club.id))).status_code == 200
+    assert (await client.get("/api/admin/games", headers=p(STRANGER, club.id))).status_code == 403
+    assert (await client.get("/api/admin/games", headers=p(club_id=999_999))).status_code == 404
+    # Владелец платформы через пульт может пригласить суперадмина
+    r = await client.post("/api/admin/staff/invite", headers=p(club_id=club.id), json={"role": "owner"})
+    assert r.status_code == 200 and "inv_" in r.json()["link"]
+
+
+async def test_admin_api_through_pult_without_bot(session, telegram, client, platform_on):
+    """Заведение без бота: разделы открываются, приглашение — понятный отказ."""
+    r = await client.post("/api/platform/clubs", headers=p(), json={"name": "Без бота", "kind": "coffee"})
+    club_id = r.json()["id"]
+    assert (await client.get("/api/admin/guests", headers=p(club_id=club_id))).status_code == 200
+    invite = await client.post("/api/admin/staff/invite", headers=p(club_id=club_id), json={"role": "owner"})
+    assert invite.status_code == 422
+
+
+async def test_club_list_and_create(session, telegram, client, platform_on):
+    await club_with_bot(session, "Готовый", TOKEN_A)
+    created = (await client.post("/api/platform/clubs", headers=p(), json={"name": "  Кофе Тайм ", "kind": "coffee"})).json()
+    assert created["name"] == "Кофе Тайм" and created["kind"] == "coffee" and created["prizes"] > 0
+    assert "Бот не подключён" in created["warnings"]
+    data = (await client.get("/api/platform/clubs", headers=p())).json()
+    assert data["items"][0]["name"] == "Кофе Тайм" and "бот не подключён" in data["items"][0]["problems"]
+    assert data["attention"] == 1
+    assert (await client.post("/api/platform/clubs", headers=p(), json={"name": "x", "kind": "club"})).status_code == 422
+    assert (await client.post("/api/platform/clubs", headers=p(), json={"name": "Норм", "kind": "pub"})).status_code == 422
+
+
+async def test_card_kind_rules_access(session, telegram, client, platform_on):
+    club, _ = await club_with_bot(session, "А", TOKEN_A)
+    session.add(ClubStaff(club_id=club.id, telegram_id=5003, role=StaffRole.OWNER, first_name="Супер"))
+    await session.flush()
+    c = (await client.get(f"/api/platform/clubs/{club.id}", headers=p())).json()
+    assert c["bot"] and c["link"].startswith("https://t.me/") and c["owner"] == "Супер"
+
+    assert (await client.post(f"/api/platform/clubs/{club.id}/kind", headers=p(), json={"kind": "barber"})).json()["after_visit"]
+    r = await client.put(f"/api/platform/clubs/{club.id}/rules", headers=p(), json={"text": "<b>Новые</b> правила"})
+    assert r.json()["rules"] == "<b>Новые</b> правила"
+    assert (await client.put(f"/api/platform/clubs/{club.id}/rules", headers=p(), json={"text": " "})).status_code == 422
+
+    telegram.calls.clear()
+    off = (await client.post(f"/api/platform/clubs/{club.id}/access", headers=p(), json={"enabled": False})).json()
+    assert off["disabled"] and off["mark"] == "off"
+    assert any("приостановлен" in m.text for m in telegram.of(methods.SendMessage))
+    on = (await client.post(f"/api/platform/clubs/{club.id}/access", headers=p(), json={"enabled": True})).json()
+    assert not on["disabled"]
+    assert (await client.get("/api/platform/clubs/999999", headers=p())).status_code == 404
+
+
+async def test_connect_bot(session, telegram, client, platform_on):
+    club = (await client.post("/api/platform/clubs", headers=p(), json={"name": "Новый", "kind": "club"})).json()
+    bad = await client.post(f"/api/platform/clubs/{club['id']}/bot", headers=p(), json={"token": "не токен"})
+    assert bad.status_code == 422
+    ok = await client.post(f"/api/platform/clubs/{club['id']}/bot", headers=p(), json={"token": NEW_TOKEN})
+    assert ok.status_code == 200 and ok.json()["bot"]
+    stored = await session.scalar(select(ClubBot).where(ClubBot.club_id == club["id"]))
+    assert NEW_TOKEN not in stored.token_encrypted and NEW_TOKEN not in ok.text
+
+
+async def test_billing_extend(session, telegram, client, platform_on):
+    club, _ = await club_with_bot(session, "А", TOKEN_A)
+    r = await client.post(f"/api/platform/clubs/{club.id}/extend", headers=p(), json={"days": 30, "amount": "20 000"})
+    assert r.status_code == 200 and r.json()["payments"][0]["amount"] == "20000"
+    assert "оплачено до" in r.json()["subscription"]
+    assert (await client.post(f"/api/platform/clubs/{club.id}/extend", headers=p(), json={"days": 30})).status_code == 200
+    assert len(list(await session.scalars(select(Payment).where(Payment.club_id == club.id)))) == 1
+    assert (await client.post(f"/api/platform/clubs/{club.id}/extend", headers=p(), json={"days": 7})).status_code == 422
+    assert (await client.post(f"/api/platform/clubs/{club.id}/extend", headers=p(),
+                              json={"days": 30, "amount": "много"})).status_code == 422
+
+
+async def test_qr_png(session, telegram, client, platform_on):
+    club, _ = await club_with_bot(session, "А", TOKEN_A)
+    r = await client.get(f"/api/platform/clubs/{club.id}/qr", headers=p())
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content[:4] == b"\x89PNG"
+    bare = (await client.post("/api/platform/clubs", headers=p(), json={"name": "Без бота", "kind": "club"})).json()
+    assert (await client.get(f"/api/platform/clubs/{bare['id']}/qr", headers=p())).status_code == 422
+
+
+async def test_data_reset_and_wipe(session, telegram, client, platform_on):
+    club, club_bot = await club_with_bot(session, "Заведение А", TOKEN_A)
+    other, other_bot = await club_with_bot(session, "Б", TOKEN_B)
+    await register(BotClient(client, telegram, club_bot), 555, "77010001285")
+    await register(BotClient(client, telegram, other_bot), 556, "77010001286")
+    guest = await session.scalar(select(Guest).where(Guest.club_id == club.id))
+    foreign = await session.scalar(select(Guest).where(Guest.club_id == other.id))
+    foreign_id = foreign.id
+
+    counts = (await client.get(f"/api/platform/clubs/{club.id}/data", headers=p())).json()
+    assert counts["guests"] == 1
+    assert (await client.post(f"/api/platform/clubs/{club.id}/reset-waits", headers=p())).status_code == 200
+
+    assert (await client.post(f"/api/platform/clubs/{club.id}/guests/{foreign_id}/reset-registration",
+                              headers=p())).status_code == 404
+    r = await client.post(f"/api/platform/clubs/{club.id}/guests/{guest.id}/reset-registration", headers=p())
+    assert r.status_code == 200
+    await session.refresh(guest)
+    assert guest.phone is None and guest.consent_at is None
+
+    no = await client.post(f"/api/platform/clubs/{club.id}/wipe", headers=p(), json={"confirm": "другое"})
+    assert no.status_code == 422
+    yes = await client.post(f"/api/platform/clubs/{club.id}/wipe", headers=p(), json={"confirm": "заведение а"})
+    assert yes.json()["guests"] == 1
+    assert await session.scalar(select(Guest).where(Guest.club_id == club.id)) is None
+    assert await session.scalar(select(Guest).where(Guest.id == foreign_id)) is not None
+    assert await session.get(Club, club.id) is not None
+
+
+async def test_pult_home_has_app_button(session, telegram, client, pbot):
+    await pbot.send(say("/start"))
+    markup = telegram.of(methods.SendMessage)[-1].reply_markup
+    first = markup.inline_keyboard[0][0]
+    assert first.web_app and first.web_app.url.endswith("/app/?platform=1")

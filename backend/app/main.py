@@ -14,7 +14,7 @@ from app.bots.registry import registry
 from app.db import SessionLocal, engine, get_session
 from app.logging_setup import install_redaction, setup_logging
 from app.platform_bot.setup import configure_platform_bot
-from app.routes import miniapp, platform, staff_api, telegram
+from app.routes import miniapp, platform, platform_api, staff_api, telegram
 from app.config import get_settings
 from app.services.subscription import refresh_statuses
 from app.services.tunnel import watch_tunnel
@@ -64,6 +64,7 @@ app.include_router(platform.router)  # /tg/platform — раньше /tg/{bot_id
 app.include_router(telegram.router)
 app.include_router(miniapp.router)
 app.include_router(staff_api.router)
+app.include_router(platform_api.router)
 
 # Картинки оформления клубов (логотипы). Наружу их пропускает веб-сервер.
 Path(get_settings().media_dir).mkdir(parents=True, exist_ok=True)

@@ -300,6 +300,13 @@ export class ApiError extends Error {
 
 const params = new URLSearchParams(window.location.search);
 const botId = params.get("bot");
+/** Пульт владельца платформы: Mini App открыт из бота-пульта (?platform=1). */
+export const isPlatform = params.has("platform");
+/** Заведение, открытое в пульте: разделы /admin/* идут от его имени (заголовок X-Club-Id). */
+let platformClub: number | null = null;
+export function setPlatformClub(id: number | null): void {
+  platformClub = id;
+}
 /** Мок-режим: интерфейс без Telegram и бэкенда, только при `npm run dev` и ?mock. */
 export const isMock = import.meta.env.DEV && params.has("mock");
 
@@ -310,16 +317,19 @@ async function request<T>(method: Method, path: string, body?: unknown): Promise
   const file = body instanceof Blob;
 
   const initData = tg?.initData;
-  if (!initData || !botId) {
-    throw new ApiError(401, "unauthorized", "Откройте игру из бота клуба");
+  if (!initData || (!botId && !isPlatform)) {
+    throw new ApiError(401, "unauthorized", isPlatform ? "Откройте пульт из бота платформы" : "Откройте игру из бота клуба");
   }
+  const who: Record<string, string> = isPlatform
+    ? { "X-Platform": "1", ...(platformClub ? { "X-Club-Id": String(platformClub) } : {}) }
+    : { "X-Bot-Id": botId! };
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
       method,
       headers: {
         Authorization: `tma ${initData}`,
-        "X-Bot-Id": botId,
+        ...who,
         ...(params.has("preview") ? { "X-Preview": "1" } : {}),
         ...(body === undefined ? {} : { "Content-Type": file ? (body as Blob).type || "application/octet-stream" : "application/json" }),
       },
@@ -327,6 +337,9 @@ async function request<T>(method: Method, path: string, body?: unknown): Promise
     });
   } catch {
     throw new ApiError(0, "network", "Нет связи с сервером. Проверьте интернет");
+  }
+  if (response.ok && response.headers.get("content-type")?.startsWith("image/")) {
+    return (await response.blob()) as T;
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -339,6 +352,56 @@ async function request<T>(method: Method, path: string, body?: unknown): Promise
     );
   }
   return data as T;
+}
+
+export interface PlatformClubRow {
+  id: number;
+  name: string;
+  kind: string;
+  bot: string | null;
+  /** ok — оплачено, soon — скоро к оплате, unpaid — не оплачено, off — доступ отключён. */
+  mark: "ok" | "soon" | "unpaid" | "off";
+  problems: string[];
+}
+
+export interface PlatformCard {
+  id: number;
+  name: string;
+  kind: string;
+  kind_title: string;
+  after_visit: boolean;
+  timezone: string;
+  bot: string | null;
+  link: string | null;
+  subscription: string;
+  mark: PlatformClubRow["mark"];
+  disabled: boolean;
+  games: string[];
+  prizes: number;
+  limit: string;
+  period: { plays: number; redeemed: number; visits: number };
+  owner: string | null;
+  admins: number;
+  rules: string | null;
+  rules_max: number;
+  warnings: string[];
+}
+
+export interface PlatformBilling {
+  subscription: string;
+  extend_days: number[];
+  payments: { paid_at: string; amount: string; currency: string; comment: string | null }[];
+}
+
+export interface PlatformData {
+  guests: number;
+  plays: number;
+  codes: number;
+  active_codes: number;
+  log: number;
+  waiting: number;
+  after_visit: boolean;
+  limit: string;
 }
 
 export const api = {
@@ -384,6 +447,26 @@ export const api = {
     customImage: (key: string, file: Blob) => request<BrandingState>("PUT", `/admin/branding/custom/images/${key}`, file),
     publish: () => request<BrandingState>("POST", "/admin/branding/custom/publish"),
     discard: () => request<BrandingState>("POST", "/admin/branding/custom/discard"),
+  },
+  platform: {
+    me: () => request<{ name: string; kinds: { key: string; title: string }[]; extend_days: number[] }>("GET", "/platform/me"),
+    clubs: () => request<{ items: PlatformClubRow[]; attention: number }>("GET", "/platform/clubs"),
+    create: (name: string, kind: string) => request<PlatformCard>("POST", "/platform/clubs", { name, kind }),
+    card: (id: number) => request<PlatformCard>("GET", `/platform/clubs/${id}`),
+    kind: (id: number, kind: string) => request<PlatformCard>("POST", `/platform/clubs/${id}/kind`, { kind }),
+    bot: (id: number, token: string) => request<PlatformCard>("POST", `/platform/clubs/${id}/bot`, { token }),
+    billing: (id: number) => request<PlatformBilling>("GET", `/platform/clubs/${id}/billing`),
+    extend: (id: number, days: number, amount: string) =>
+      request<PlatformBilling>("POST", `/platform/clubs/${id}/extend`, { days, amount }),
+    access: (id: number, enabled: boolean) => request<PlatformCard>("POST", `/platform/clubs/${id}/access`, { enabled }),
+    rules: (id: number, text: string) => request<PlatformCard>("PUT", `/platform/clubs/${id}/rules`, { text }),
+    qr: (id: number) => request<Blob>("GET", `/platform/clubs/${id}/qr`),
+    data: (id: number) => request<PlatformData>("GET", `/platform/clubs/${id}/data`),
+    resetWaits: (id: number) => request<{ reset: number }>("POST", `/platform/clubs/${id}/reset-waits`),
+    resetGuest: (id: number, guestId: number) =>
+      request<{ reset: boolean }>("POST", `/platform/clubs/${id}/guests/${guestId}/reset-registration`),
+    wipe: (id: number, confirm: string) =>
+      request<Record<string, number>>("POST", `/platform/clubs/${id}/wipe`, { confirm }),
   },
 };
 

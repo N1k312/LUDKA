@@ -23,9 +23,9 @@ export function AdminTab({ me }: { me: Me }) {
   useEffect(() => { window.scrollTo(0, 0); }, [section]);
 
   const home = () => setSection("home");
-  if (section === "guests") return <GuestsPage me={me} onBack={home} />;
+  if (section === "guests") return <GuestsPage tz={me.club.timezone} onBack={home} />;
   if (section === "games") return <GamesPage onBack={home} />;
-  if (section === "staff") return <StaffPage me={me} onBack={home} />;
+  if (section === "staff") return <StaffPage tz={me.club.timezone} clubName={me.club.name} onBack={home} />;
   if (section === "branding") return <BrandingPage onBack={home} />;
   return <Cashier me={me} can={can} onOpen={setSection} />;
 }
@@ -233,7 +233,7 @@ export function GuestCard({ v, tz, busy, onVisit, onRedeem }: {
   );
 }
 
-function TodayCard({ today, onRefresh }: { today: Today | null; onRefresh: () => void }) {
+export function TodayCard({ today, onRefresh }: { today: Today | null; onRefresh: () => void }) {
   return (
     <section className="admin-today">
       <div className="admin-today-head">

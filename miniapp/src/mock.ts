@@ -207,8 +207,95 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
     return { deleted: true } as T;
   }
   if (path.startsWith("/admin/")) return mockAdmin<T>(key, body);
+  if (path.startsWith("/platform/")) return mockPlatform<T>(method, path, body);
   throw new ApiError(404, "not_found", "Не найдено");
 }
+
+// --- Пульт владельца платформы (?platform) ---------------------------------------------------
+const KINDS = [{ key: "club", title: "Компьютерный клуб" }, { key: "coffee", title: "Кофейня" },
+  { key: "barber", title: "Барбершоп" }];
+const pClubs = [
+  { id: 1, name: "Cyber Arena", kind: "club", bot: "cyberarena_bot", mark: "ok", owner: "Артём", rules: "Правила акции…", disabled: false },
+  { id: 2, name: "Барбер Кинг", kind: "barber", bot: "barberking_bot", mark: "unpaid", owner: null, rules: null, disabled: false },
+  { id: 3, name: "Кофе Тайм", kind: "coffee", bot: null, mark: "soon", owner: null, rules: null, disabled: false },
+];
+const pPayments: { paid_at: string; amount: string; currency: string; comment: string | null }[] = [
+  { paid_at: "2026-11-12T10:00:00Z", amount: "20000", currency: "KZT", comment: "через пульт" },
+];
+function pCard(c: (typeof pClubs)[number]) {
+  const kindTitle = KINDS.find((k) => k.key === c.kind)!.title;
+  const warnings = [
+    ...(c.disabled ? ["Доступ отключён: гости не могут играть. Данные и бот сохранены."] : []),
+    ...(c.mark === "unpaid" && !c.disabled ? ["Не оплачено. Игры работают, пока вы не отключите доступ."] : []),
+    ...(c.bot ? [] : ["Бот не подключён"]),
+    ...(c.owner ? [] : ["Суперадмин не назначен — «Сотрудники» → «Пригласить суперадмина»"]),
+  ];
+  return {
+    id: c.id, name: c.name, kind: c.kind, kind_title: kindTitle, after_visit: c.kind === "barber", timezone: "Asia/Almaty",
+    bot: c.bot, link: c.bot ? `https://t.me/${c.bot}?start=desk` : null,
+    subscription: c.disabled ? "доступ отключён" : c.mark === "unpaid" ? "не оплачено (5 дн.)" : c.mark === "soon" ? "пробный до 14.12.2026" : "оплачено до 12.01.2027",
+    mark: c.disabled ? "off" : c.mark, disabled: c.disabled, games: ["Колесо", "Кейс"], prizes: 6,
+    limit: c.kind === "barber" ? "после визита" : "раз в 7 дн.",
+    period: { plays: 128, redeemed: 41, visits: c.kind === "barber" ? 37 : 0 },
+    owner: c.owner, admins: 2, rules: c.rules, rules_max: 3500, warnings,
+  };
+}
+function pFind(path: string) {
+  const c = pClubs.find((x) => x.id === Number(path.split("/")[3]));
+  if (!c) throw new ApiError(404, "club_not_found", "Заведение не найдено");
+  return c;
+}
+function pBilling(c: (typeof pClubs)[number]) {
+  return { subscription: pCard(c).subscription, extend_days: [30, 90, 365], payments: pPayments };
+}
+function mockPlatform<T>(method: string, path: string, body: unknown): T {
+  const b = (body ?? {}) as Record<string, unknown>;
+  if (path === "/platform/me") return { name: "Артём", kinds: KINDS, extend_days: [30, 90, 365] } as T;
+  if (path === "/platform/clubs" && method === "GET") {
+    const items = pClubs.map((c) => {
+      const card = pCard(c);
+      const problems = [...(c.mark === "unpaid" ? ["не оплачено (5 дн.)"] : []), ...(c.bot ? [] : ["бот не подключён"])];
+      return { id: c.id, name: c.name, kind: card.kind_title, bot: c.bot, mark: card.mark, problems };
+    }).sort((x, y) => Number(!x.problems.length) - Number(!y.problems.length));
+    return { items, attention: items.filter((i) => i.problems.length).length } as T;
+  }
+  if (path === "/platform/clubs" && method === "POST") {
+    const name = String(b.name ?? "").trim();
+    if (name.length < 2) throw new ApiError(422, "bad_name", "Название — от 2 до 128 символов");
+    const c = { id: pClubs.length + 1, name, kind: String(b.kind), bot: null, mark: "soon", owner: null, rules: null, disabled: false };
+    pClubs.push(c);
+    return pCard(c) as T;
+  }
+  const c = pFind(path);
+  const tail = path.split("/").slice(4).join("/");
+  if (tail === "") return pCard(c) as T;
+  if (tail === "kind") { c.kind = String(b.kind); return pCard(c) as T; }
+  if (tail === "bot") {
+    const token = String(b.token ?? "");
+    if (!/^\d+:[\w-]{30,}$/.test(token)) throw new ApiError(422, "bad_token", "Это не похоже на токен бота. Скопируйте токен из @BotFather целиком");
+    c.bot = c.bot ?? `${c.name.toLowerCase().replace(/[^a-z]/g, "") || "club"}_bot`;
+    return pCard(c) as T;
+  }
+  if (tail === "billing") return pBilling(c) as T;
+  if (tail === "extend") {
+    if (b.amount) pPayments.unshift({ paid_at: new Date().toISOString(), amount: String(b.amount).replace(/\s/g, ""), currency: "KZT", comment: "через пульт в Mini App" });
+    c.mark = "ok";
+    return pBilling(c) as T;
+  }
+  if (tail === "access") { c.disabled = !b.enabled; return pCard(c) as T; }
+  if (tail === "rules") { c.rules = String(b.text ?? "").trim(); return pCard(c) as T; }
+  if (tail === "qr") return new Blob([QR_PNG], { type: "image/png" }) as T;
+  if (tail === "data") return { guests: 57, plays: 128, codes: 49, active_codes: 8, log: 63, waiting: 12, after_visit: c.kind === "barber", limit: "7 дн." } as T;
+  if (tail === "reset-waits") return { reset: 12 } as T;
+  if (tail.endsWith("reset-registration")) return { reset: true } as T;
+  if (tail === "wipe") {
+    if (String(b.confirm ?? "").trim().toLowerCase() !== c.name.toLowerCase()) throw new ApiError(422, "confirm_mismatch", "Название не совпало — ничего не удалено");
+    return { guests: 57, plays: 128, codes: 49, log: 63 } as T;
+  }
+  throw new ApiError(404, "not_found", "Не найдено");
+}
+// 1×1 белый PNG — вместо настоящего QR в моке.
+const QR_PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="), (ch) => ch.charCodeAt(0));
 
 // --- Касса (&staff) ---------------------------------------------------------------------
 const adminGuest = { id: 1, name: "Никита", username: "nikita", phone: "…1285",

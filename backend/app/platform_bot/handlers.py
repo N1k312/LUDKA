@@ -25,6 +25,7 @@ from aiogram.types import (
     ReplyKeyboardMarkup,
     ReplyKeyboardRemove,
     TelegramObject,
+    WebAppInfo,
 )
 from aiogram.utils.token import TokenValidationError
 import segno
@@ -35,6 +36,7 @@ from app.bots.admin import greet_new_staff
 from app.bots.images import read_image
 from app.bots.notify import notify_club_owner
 from app.bots.registry import registry
+from app.config import get_settings
 from app.bots.setup import BotSetupError, connect_bot, describe_bot
 from app.models import (
     Club,
@@ -332,6 +334,9 @@ async def home(db: AsyncSession) -> tuple[str, InlineKeyboardMarkup]:
                     f"{profile_of(c).icon} {c.name}"[:60], "club", c.id)]
                for c, s, f in attention + fine]
     buttons.append([btn("➕ Новое заведение", "new")])
+    if get_settings().base_url.startswith("https://"):  # Mini App открывается только по https
+        buttons.insert(0, [InlineKeyboardButton(text="📱 Открыть пульт в приложении",
+                                                web_app=WebAppInfo(url=get_settings().platform_webapp_url))])
     return "\n".join(lines), kb(*buttons)
 
 
