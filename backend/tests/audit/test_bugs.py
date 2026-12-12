@@ -129,6 +129,7 @@ async def test_b04_weird_payment_amount_is_rejected_politely(session, pbot, amou
 @pytest.mark.parametrize("action,arg", [
     ("club", 0), ("bot", 0), ("prizes", 0), ("prize_empty", 0), ("wait_reset", 0), ("wait_reset_yes", 0), ("super", 0), ("sub", 0),
     ("rules", 0), ("qr", 0), ("cooldown", 60), ("game_cd", 600), ("sub_cancel_yes", 0),
+    ("sub_repeat", 0), ("sub_repeat_yes", 0),
 ])
 async def test_b05_unknown_club_in_platform_button(pbot, action, arg):
     await pbot.send(nav(action, 999_999, arg))
@@ -276,7 +277,8 @@ def test_b14_callback_data_fits_telegram_limit():
     worst = [Nav(action=a, club_id=biggest, arg=biggest).pack()
              for a in ("sub_cancel_yes", "prize_kind", "prize_empty", "wait_reset_yes", "prize_del", "prize_card", "prize_t", "prize_w",
                        "prize_d", "limit_set", "sub_add", "games", "game_on", "game_cd", "cooldown",
-                       "access_off", "access_off_yes", "access_on", "billing", "new_kind", "kind", "kind_set")]
+                       "access_off", "access_off_yes", "access_on", "billing", "new_kind", "kind", "kind_set",
+                       "sub_repeat", "sub_repeat_yes")]
     worst += [REDEEM_PREFIX + "GG-ZZZZZZ", f"staff:rm:{biggest}"]
     worst += [f"pz:{kind}:{biggest}" for kind in "ctwdoyix"] + ["pz:list", "pz:add", "pz:empty", "pz:g", "pz:cd:604800", "staff:add", f"v:ok:{biggest}", "v:r:" + "X" * 16, "v:no"]
     worst += [f"pz:{p}:{g}" for p in ("l", "a", "e", "on") for g in ("wheel", "cups", "case")]

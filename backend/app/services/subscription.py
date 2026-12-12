@@ -19,7 +19,7 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Payment, Subscription, SubscriptionStatus
+from app.models import Club, ClubStatus, Payment, Subscription, SubscriptionStatus
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +118,7 @@ async def extend(
 
     payment = None
     if amount is not None:
-        payment = Payment(club_id=sub.club_id, amount=amount, paid_at=now, comment=comment)
+        payment = Payment(club_id=sub.club_id, amount=amount, paid_at=now, days=days, comment=comment)
         db.add(payment)
     await db.flush()
     return payment
@@ -127,3 +127,51 @@ async def extend(
 async def cancel(db: AsyncSession, sub: Subscription) -> None:
     sub.status = SubscriptionStatus.CANCELED
     await db.flush()
+
+
+async def last_payment(db: AsyncSession, club_id: int) -> Payment | None:
+    """Последняя оплата с известным сроком — для кнопки «Как в прошлый раз»."""
+    return await db.scalar(
+        select(Payment).where(Payment.club_id == club_id, Payment.days.is_not(None))
+        .order_by(Payment.paid_at.desc(), Payment.id.desc()).limit(1)
+    )
+
+
+# --- Напоминания об оплате ---------------------------------------------------------------------
+# Этапы: 1 — до конца срока 3 дня и меньше, 2 — срок закончился, 3 — не оплачено неделю.
+# О каждом сроке «оплачено до» каждое напоминание уходит один раз; если сервер был выключен и
+# этап пропущен, приходит только последний. Отключённым заведениям и старым отменам — не пишем.
+REMIND_SOON, REMIND_DUE, REMIND_OVERDUE = 1, 2, 3
+OVERDUE_AFTER = timedelta(days=7)
+
+
+def reminder_stage(sub: Subscription, now: datetime) -> int:
+    until = paid_until(sub)
+    if until is None:
+        return 0
+    if now >= until + OVERDUE_AFTER:
+        return REMIND_OVERDUE
+    if now >= until:
+        return REMIND_DUE
+    if now >= until - DUE_SOON:
+        return REMIND_SOON
+    return 0
+
+
+async def due_reminders(db: AsyncSession, now: datetime | None = None) -> list[tuple[Club, Subscription, int]]:
+    """Кому пора напомнить; сразу помечает напоминание отправленным (вызывающий делает commit до отправки)."""
+    now = now or datetime.now(UTC)
+    rows = await db.execute(
+        select(Club, Subscription).join(Subscription, Subscription.club_id == Club.id)
+        .where(Club.status == ClubStatus.ACTIVE, Subscription.status != SubscriptionStatus.CANCELED)
+    )
+    due = []
+    for club, sub in rows.all():
+        stage = reminder_stage(sub, now)
+        sent = sub.reminder_stage if sub.reminded_until == paid_until(sub) else 0
+        if stage > sent:
+            sub.reminded_until = paid_until(sub)
+            sub.reminder_stage = stage
+            due.append((club, sub, stage))
+    await db.flush()
+    return due

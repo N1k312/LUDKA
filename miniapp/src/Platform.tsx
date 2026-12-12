@@ -228,6 +228,12 @@ function TodayPage({ name, onBack }: { name: string; onBack: () => void }) {
   return <Page title="Сегодня" onBack={onBack} back={name}><TodayCard today={today} onRefresh={load} /></Page>;
 }
 
+/** «20000» → «20 000». */
+function money(raw: string): string {
+  const [int, frac] = raw.replace(/\s/g, "").replace(",", ".").split(".");
+  return int.replace(/\B(?=(\d{3})+(?!\d))/g, " ") + (frac ? `,${frac}` : "");
+}
+
 function BillingPage({ id, tz, back, onBack }: { id: number; tz: string; back: string; onBack: () => void }) {
   const [state, setState] = useState<PlatformBilling | null>(null);
   const [amount, setAmount] = useState("");
@@ -235,10 +241,10 @@ function BillingPage({ id, tz, back, onBack }: { id: number; tz: string; back: s
   const { busy, error, run } = useAction();
   useEffect(() => { run(() => api.platform.billing(id)).then((s) => s && setState(s)); }, [id, run]);
 
-  const extend = async (days: number) => {
-    const text = amount.trim() ? `Продлить на ${days} дней с оплатой ${amount} ₸?` : `Продлить на ${days} дней без записи оплаты?`;
+  const extend = async (days: number, sum = amount) => {
+    const text = sum.trim() ? `Продлить на ${days} дней с оплатой ${money(sum)} ₸?` : `Продлить на ${days} дней без записи оплаты?`;
     if (!(await confirmAction(text))) return;
-    const s = await run(() => api.platform.extend(id, days, amount));
+    const s = await run(() => api.platform.extend(id, days, sum));
     if (s) { setState(s); setAmount(""); setNote(`Продлено: ${s.subscription}.`); }
   };
 
@@ -249,6 +255,11 @@ function BillingPage({ id, tz, back, onBack }: { id: number; tz: string; back: s
       {!state ? <Loading /> : (
         <>
           <section className="admin-card"><div className="admin-status">{state.subscription}</div></section>
+          {state.repeat && (
+            <button className="button" disabled={busy} onClick={() => extend(state.repeat!.days, state.repeat!.amount)}>
+              Как в прошлый раз: +{state.repeat.days} дней · {money(state.repeat.amount)} ₸
+            </button>
+          )}
           <label className="field">
             <span>Сумма оплаты, ₸ (пусто — продлить без оплаты)</span>
             <input className="input" inputMode="numeric" value={amount} placeholder="Например, 20000"

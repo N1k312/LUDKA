@@ -17,6 +17,7 @@ from app.platform_bot.setup import configure_platform_bot
 from app.routes import miniapp, platform, platform_api, staff_api, telegram
 from app.config import get_settings
 from app.services.subscription import refresh_statuses
+from app.bots.notify import send_payment_reminders
 from app.services.tunnel import watch_tunnel
 
 setup_logging()
@@ -27,14 +28,15 @@ SUBSCRIPTION_CHECK_SECONDS = 600
 
 
 async def watch_subscriptions() -> None:
-    """Раз в 10 минут переводит статусы подписок по датам (trial → past_due → canceled)."""
+    """Раз в 10 минут: статусы подписок по датам и напоминания об оплате (суперадмину и в пульт)."""
     while True:
         try:
             async with SessionLocal() as db:
                 await refresh_statuses(db)
                 await db.commit()
+                await send_payment_reminders(db)
         except Exception:
-            logger.exception("Не удалось обновить статусы подписок")
+            logger.exception("Не удалось обновить статусы подписок или напомнить об оплате")
         await asyncio.sleep(SUBSCRIPTION_CHECK_SECONDS)
 
 

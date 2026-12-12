@@ -249,7 +249,9 @@ function pFind(path: string) {
   return c;
 }
 function pBilling(c: (typeof pClubs)[number]) {
-  return { subscription: pCard(c).subscription, extend_days: [30, 90, 365], payments: pPayments };
+  const last = pPayments[0];
+  return { subscription: pCard(c).subscription, extend_days: [30, 90, 365], payments: pPayments,
+    repeat: last ? { days: 30, amount: last.amount } : null };
 }
 function mockPlatform<T>(method: string, path: string, body: unknown): T {
   const b = (body ?? {}) as Record<string, unknown>;

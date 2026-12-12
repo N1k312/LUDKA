@@ -393,6 +393,10 @@ class Subscription(Base):
     )
     trial_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     current_period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Напоминания об оплате (services/subscription.py::due_reminders): о каком сроке «оплачено до»
+    # и какое последнее напоминание уже ушло. Продление меняет срок — напоминания начинаются заново.
+    reminded_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminder_stage: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
@@ -407,5 +411,6 @@ class Payment(Base):
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     currency: Mapped[str] = mapped_column(String(3), default="KZT")
     paid_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    days: Mapped[int | None] = mapped_column(Integer)  # на сколько дней продлили — «как в прошлый раз»
     comment: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = created_at_column()

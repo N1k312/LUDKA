@@ -793,10 +793,46 @@ async def sub_menu(callback: CallbackQuery, callback_data: Nav, db: AsyncSession
             for p in payments]
     lines += ["", "Подписка продлевается сама: если заведение не заплатило, игры продолжают работать, "
               "пока вы не отключите доступ в карточке заведения."]
-    await show(callback, "\n".join(lines), kb(
-        [btn(f"+{d} дней", "sub_add", club.id, d) for d in EXTEND_DAYS],
-        [btn("⬅️ К заведению", "club", club.id)],
-    ))
+    last = await subscription.last_payment(db, club.id)
+    rows = [[btn(f"+{d} дней", "sub_add", club.id, d) for d in EXTEND_DAYS]]
+    if last is not None:
+        rows.insert(0, [btn(f"🔁 Как в прошлый раз: {last.days} дн. · {money(last.amount)} ₸", "sub_repeat", club.id)])
+    rows.append([btn("⬅️ К заведению", "club", club.id)])
+    await show(callback, "\n".join(lines), kb(*rows))
+
+
+def money(amount) -> str:
+    return f"{amount.normalize():,f}".replace(",", " ")
+
+
+@router.callback_query(Nav.filter(F.action == "sub_repeat"))
+async def sub_repeat(callback: CallbackQuery, callback_data: Nav, db: AsyncSession) -> None:
+    club = await get_club(db, callback_data.club_id)
+    last = await subscription.last_payment(db, club.id)
+    if last is None:
+        await callback.answer("Прошлой оплаты нет", show_alert=True)
+        return
+    await show(callback, f"🔁 Продлить «{html.quote(club.name)}» на {last.days} дн. и записать оплату "
+                         f"{money(last.amount)} ₸?",
+               kb([btn("Да, продлить", "sub_repeat_yes", club.id), btn("Нет", "sub", club.id)]))
+
+
+@router.callback_query(Nav.filter(F.action == "sub_repeat_yes"))
+async def sub_repeat_yes(callback: CallbackQuery, callback_data: Nav, db: AsyncSession) -> None:
+    club = await get_club(db, callback_data.club_id)
+    last = await subscription.last_payment(db, club.id)
+    if last is None:
+        await callback.answer("Прошлой оплаты нет", show_alert=True)
+        return
+    sub = await db.get(Subscription, club.id)
+    if sub is None:
+        sub = subscription.new_trial(club.id)
+        db.add(sub)
+        await db.flush()
+    await subscription.extend(db, sub, last.days, last.amount, "как в прошлый раз, бот платформы")
+    await db.commit()  # сначала база, потом Telegram
+    await show(callback, f"✅ Подписка продлена: {sub_line(sub, club)}.",
+               kb([btn("⬅️ К заведению", "club", club.id)]))
 
 
 @router.callback_query(Nav.filter(F.action == "sub_add"))

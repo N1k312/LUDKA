@@ -207,9 +207,12 @@ async def billing(club_id: int, user: Owner, db: Db) -> dict:
     sub = await db.get(Subscription, club.id)
     payments = list(await db.scalars(
         select(Payment).where(Payment.club_id == club.id).order_by(Payment.paid_at.desc()).limit(10)))
+    last = await subscription.last_payment(db, club.id)
     return {
         "subscription": plain(sub_line(sub, club)),
         "extend_days": EXTEND_DAYS,
+        # «Как в прошлый раз» — тот же срок и сумма одной кнопкой
+        "repeat": {"days": last.days, "amount": format(last.amount.normalize(), "f")} if last else None,
         "payments": [{"paid_at": p.paid_at, "amount": format(p.amount.normalize(), "f"), "currency": p.currency,
                       "comment": p.comment} for p in payments],
     }
@@ -223,7 +226,8 @@ class ExtendRequest(BaseModel):
 @router.post("/clubs/{club_id}/extend")
 async def extend(club_id: int, body: ExtendRequest, user: Owner, db: Db) -> dict:
     club = await get_club(db, club_id)
-    if body.days not in EXTEND_DAYS:
+    last = await subscription.last_payment(db, club.id)
+    if body.days not in EXTEND_DAYS and not (last and last.days == body.days):  # или «как в прошлый раз»
         raise api_error(422, "bad_days", "Такого срока нет")
     amount = None
     if body.amount and body.amount.strip() not in ("", "-"):

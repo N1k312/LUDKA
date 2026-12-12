@@ -408,6 +408,8 @@ export interface PlatformCard {
 export interface PlatformBilling {
   subscription: string;
   extend_days: number[];
+  /** «Как в прошлый раз»: срок и сумма последней оплаты. */
+  repeat: { days: number; amount: string } | null;
   payments: { paid_at: string; amount: string; currency: string; comment: string | null }[];
 }
 

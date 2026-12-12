@@ -16,7 +16,7 @@ from app.services import clubs, subscription
 from tests.audit.conftest import BOT_A, TOKEN_A, TOKEN_B, api, club_with_bot, nav, say
 
 # Кнопки, которые меняют данные необратимо или уводят из заведения: их нажатие проверяют свои тесты.
-SKIP = {"access_off_yes", "wait_reset_yes", "brand_reset_yes"}
+SKIP = {"access_off_yes", "wait_reset_yes", "brand_reset_yes", "sub_repeat_yes"}
 
 
 def buttons(calls) -> list[str]:
