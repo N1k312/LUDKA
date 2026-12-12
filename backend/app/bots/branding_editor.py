@@ -110,7 +110,7 @@ async def denied(callback: CallbackQuery, state: FSMContext) -> None:
 
 @router.message(F.text == BRAND_BUTTON, CannotBrand())
 async def denied_menu(message: Message) -> None:
-    await message.answer("Оформление меняет владелец заведения (суперадмин). Откройте /admin — там ваши кнопки.")
+    await message.answer("Оформление меняет владелец заведения (суперадмин). Ваши разделы — в приложении, во вкладке «Админ».")
 
 
 # --- Экраны ----------------------------------------------------------------------------------

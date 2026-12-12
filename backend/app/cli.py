@@ -33,7 +33,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.registry import registry
-from app.bots.setup import BotSetupError, connect_bot, refresh_bot, set_staff_commands
+from app.bots.setup import BotSetupError, connect_bot, refresh_bot
 from app.config import get_settings
 from app.db import SessionLocal, engine
 from app.logging_setup import setup_logging
@@ -162,12 +162,7 @@ async def cmd_add_staff(db: AsyncSession, args: argparse.Namespace) -> None:
         db.add(staff)
     staff.role = StaffRole(args.role)
     print(f"Telegram id {args.telegram_id} — {args.role} в клубе «{club.name}»")
-    club_bot = await db.scalar(select(ClubBot).where(ClubBot.club_id == club.id))
-    if club_bot is not None:
-        if await set_staff_commands(registry.get(club_bot), args.telegram_id):
-            print("Команда /admin добавлена в меню бота у этого сотрудника")
-        else:
-            print("Меню команд не обновлено: сотрудник ещё не писал боту. /admin всё равно работает")
+    print("Касса и настройки — в приложении бота клуба, вкладка «Админ» (запасной путь — команда /admin)")
 
 
 async def cmd_set_cooldown(db: AsyncSession, args: argparse.Namespace) -> None:

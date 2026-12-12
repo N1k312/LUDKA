@@ -340,10 +340,27 @@ async def home(db: AsyncSession) -> tuple[str, InlineKeyboardMarkup]:
     return "\n".join(lines), kb(*buttons)
 
 
+async def entry(db: AsyncSession) -> tuple[str, InlineKeyboardMarkup]:
+    """Что видно по /start: пульт — в приложении, кнопки в чате спрятаны за «Запасной пульт».
+
+    Без https Mini App не открывается (разработка) — тогда сразу пульт в чате, как раньше.
+    """
+    if not get_settings().base_url.startswith("https://"):
+        return await home(db)
+    return (
+        "Пульт — в приложении: заведения, оплата, призы, сотрудники.\n"
+        "Если приложение не открывается, есть запасной пульт в чате.",
+        InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📱 Открыть пульт", web_app=WebAppInfo(url=get_settings().platform_webapp_url))],
+            [btn("Запасной пульт в чате", "menu")],
+        ]),
+    )
+
+
 @router.message(CommandStart())
 async def start(message: Message, db: AsyncSession, state: FSMContext) -> None:
     await state.clear()
-    text, markup = await home(db)
+    text, markup = await entry(db)
     await message.answer(text, reply_markup=markup)
 
 
@@ -351,7 +368,7 @@ async def start(message: Message, db: AsyncSession, state: FSMContext) -> None:
 async def cancel(message: Message, db: AsyncSession, state: FSMContext) -> None:
     await state.clear()
     await message.answer("Отменено.", reply_markup=ReplyKeyboardRemove())
-    text, markup = await home(db)
+    text, markup = await entry(db)
     await message.answer(text, reply_markup=markup)
 
 
@@ -748,7 +765,7 @@ async def super_picked(message: Message, db: AsyncSession, state: FSMContext) ->
     note = ""
     if club_bot:
         await greet_new_staff(registry.get(club_bot), club, person.telegram_id, "суперадмин")
-        note = f"\nЕсли он уже писал @{club_bot.username}, ему пришло уведомление и /admin в меню."
+        note = f"\nЕсли он уже писал @{club_bot.username}, ему пришло уведомление с кнопкой приложения."
     else:
         note = "\nБот заведения ещё не подключён — уведомление не отправлено. /admin заработает после подключения бота."
     if previous is not None:
@@ -1256,7 +1273,7 @@ async def wipe_confirm(message: Message, db: AsyncSession, state: FSMContext) ->
 @router.message(StateFilter("*"))
 async def unexpected(message: Message, db: AsyncSession, state: FSMContext) -> None:
     if await state.get_state() is None:
-        text, markup = await home(db)
+        text, markup = await entry(db)
         await message.answer(text, reply_markup=markup)
     else:
         await message.answer("Жду другой ответ. Отправьте его или нажмите /cancel.")

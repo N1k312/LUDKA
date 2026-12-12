@@ -50,11 +50,9 @@ def prize_message(club: Club, option: PrizeOption, code: PrizeCode) -> str:
     )
 
 
-async def send_prize_code(
-    bot: Bot, chat_id: int, club: Club, option: PrizeOption, code: PrizeCode
-) -> None:
-    """Дублирует промокод сообщением. Ошибка отправки не отменяет выигрыш."""
+async def send_prize_text(bot: Bot, chat_id: int, club_id: int, text: str) -> None:
+    """Дублирует промокод сообщением уже после ответа Mini App (фоновая задача). Сбой не отменяет выигрыш."""
     try:
-        await bot.send_message(chat_id, prize_message(club, option, code))
+        await bot.send_message(chat_id, text)
     except Exception:
-        logger.exception("Не удалось отправить промокод гостю клуба %s", club.id)
+        logger.exception("Не удалось отправить промокод гостю клуба %s", club_id)

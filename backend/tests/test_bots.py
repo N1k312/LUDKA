@@ -43,7 +43,7 @@ async def test_connect_bot_stores_encrypted_token_and_sets_webhook(session, tele
     assert webhook.secret_token == club_bot.webhook_secret
     [menu] = telegram.of(methods.SetChatMenuButton)
     assert menu.menu_button.web_app.url == f"https://example.test/app/?bot={BOT_ID}"
-    assert telegram.of(methods.SetMyCommands)
+    assert not telegram.of(methods.SetMyCommands) and telegram.of(methods.DeleteMyCommands)  # меню спрятано
     assert "Клуб А" in telegram.of(methods.SetMyDescription)[0].description
 
 

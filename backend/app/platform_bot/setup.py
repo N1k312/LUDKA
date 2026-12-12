@@ -8,7 +8,7 @@ import hmac
 import logging
 
 from aiogram import Bot
-from aiogram.types import BotCommand, MenuButtonWebApp, WebAppInfo
+from aiogram.types import MenuButtonWebApp, WebAppInfo
 
 from app.bots.registry import registry
 from app.config import get_settings
@@ -47,10 +47,8 @@ async def configure_platform_bot() -> bool:
     await bot.set_chat_menu_button(
         menu_button=MenuButtonWebApp(text="Пульт", web_app=WebAppInfo(url=settings.platform_webapp_url))
     )
-    await bot.set_my_commands([
-        BotCommand(command="start", description="Главное меню"),
-        BotCommand(command="cancel", description="Отменить текущее действие"),
-    ])
+    # Меню команд спрятано: пульт — в приложении (кнопка «Пульт»); /start и /cancel работают, если набрать.
+    await bot.delete_my_commands()
     await bot.set_my_description(
         description="Служебный бот платформы мини-игр: подключение клубов, призы, роли и подписки. "
                     "Доступен только владельцу платформы."

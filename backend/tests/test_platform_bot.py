@@ -90,7 +90,9 @@ async def test_stranger_gets_refusal_and_cannot_act(session, pbot):
 
 async def test_owner_sees_menu(pbot):
     await pbot.send(say("/start"))
-    assert "Заведения · 0" in pbot.texts()[0]
+    assert "Пульт — в приложении" in pbot.texts()[0]
+    await pbot.send(nav("menu"))
+    assert "Заведения · 0" in pbot.texts()[-1]
 
 
 # --- Полное подключение клуба ---------------------------------------------------------

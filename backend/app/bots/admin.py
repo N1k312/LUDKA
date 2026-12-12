@@ -30,7 +30,7 @@ from aiogram.types import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.notify import local_datetime
-from app.bots.setup import reset_commands, set_staff_commands
+from app.bots.setup import reset_commands
 from app.config import get_settings
 from app.models import Club, ClubStaff, ClubStatus, RedemptionResult, StaffRole
 from app.bots.handlers import play_keyboard
@@ -625,14 +625,16 @@ async def show_staff(message: Message, club: Club, db: AsyncSession, role: Role)
 
 
 async def greet_new_staff(bot: Bot, club: Club, telegram_id: int, title: str) -> None:
-    await set_staff_commands(bot, telegram_id)
+    url = f"{get_settings().webapp_url_for(bot.id)}&tab=admin"
     try:
         await bot.send_message(
             telegram_id,
             f"Вас назначили: {title} {profile_of(club).genitive} {html.bold(html.quote(club.name))}.\n"
-            "Откройте /admin, чтобы проверять и гасить промокоды.",
+            "Касса, гости и настройки — в приложении, во вкладке «Админ».",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="Открыть приложение", web_app=WebAppInfo(url=url))]]),
         )
-    except Exception:  # человек ещё не писал боту — увидит /admin, когда напишет
+    except Exception:  # человек ещё не писал боту — откроет приложение кнопкой «Играть»
         pass
 
 

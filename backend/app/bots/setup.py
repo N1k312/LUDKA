@@ -1,27 +1,23 @@
 """Подключение бота к клубу и настройка бота в Telegram."""
 
 import secrets
+from collections.abc import Iterable
 
 from aiogram import Bot
-from aiogram.types import BotCommand, BotCommandScopeChat, MenuButtonWebApp, WebAppInfo
+from aiogram.types import BotCommandScopeChat, MenuButtonWebApp, WebAppInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.registry import registry
 from app.config import get_settings
 from app.crypto import encrypt
-from app.models import BotStatus, Club, ClubBot
+from app.models import BotStatus, Club, ClubBot, ClubStaff
 from app.services.business import profile_of
 
 ALLOWED_UPDATES = ["message", "callback_query"]
 
-GUEST_COMMANDS = [
-    BotCommand(command="start", description="Начать"),
-    BotCommand(command="rules", description="Правила акции"),
-    BotCommand(command="privacy", description="Мои данные"),
-    BotCommand(command="forget", description="Удалить мои данные"),
-]
-STAFF_COMMANDS = [*GUEST_COMMANDS, BotCommand(command="admin", description="Админ-панель")]
+# Меню команд в боте заведения спрятано (решение владельца 2026-12-12): всё делается в Mini App
+# (кнопка «Играть»). Команды /rules, /privacy, /forget, /admin работают, если их набрать, — запасной путь.
 
 
 class BotSetupError(Exception):
@@ -47,8 +43,8 @@ def _require_https() -> None:
         )
 
 
-async def configure_bot(bot: Bot, club_bot: ClubBot, club: Club) -> None:
-    """Вебхук с секретом, кнопка Mini App, команды и описание бота."""
+async def configure_bot(bot: Bot, club_bot: ClubBot, club: Club, staff_ids: Iterable[int] = ()) -> None:
+    """Вебхук с секретом, кнопка Mini App, описание бота; меню команд — пустое (у всех, и у сотрудников)."""
     settings = get_settings()
     await bot.set_webhook(
         url=webhook_url(club_bot.bot_id),
@@ -60,10 +56,10 @@ async def configure_bot(bot: Bot, club_bot: ClubBot, club: Club) -> None:
             text="Играть", web_app=WebAppInfo(url=settings.webapp_url_for(club_bot.bot_id))
         )
     )
-    await bot.set_my_commands(GUEST_COMMANDS)
-    # Владельцам платформы /admin виден в меню каждого бота (если они уже писали боту).
-    for owner_id in settings.owner_ids:
-        await set_staff_commands(bot, owner_id)
+    await bot.delete_my_commands()
+    # Раньше сотрудникам и владельцам ставилось своё меню с /admin — убираем и его.
+    for telegram_id in {*settings.owner_ids, *staff_ids}:
+        await reset_commands(bot, telegram_id)
     await describe_bot(bot, club)
 
 
@@ -109,7 +105,7 @@ async def connect_bot(db: AsyncSession, club: Club, token: str) -> ClubBot:
     db.add(club_bot)
     await db.flush()
 
-    await configure_bot(bot, club_bot, club)
+    await configure_bot(bot, club_bot, club, await staff_ids(db, club))
     registry.forget(me.id)
     return club_bot
 
@@ -118,23 +114,15 @@ async def refresh_bot(db: AsyncSession, club_bot: ClubBot) -> None:
     """Повторно настраивает бота: нужно после смены PUBLIC_BASE_URL (например, нового туннеля)."""
     _require_https()
     club = await db.get(Club, club_bot.club_id)
-    await configure_bot(registry.get(club_bot), club_bot, club)
+    await configure_bot(registry.get(club_bot), club_bot, club, await staff_ids(db, club))
 
 
-async def set_staff_commands(bot: Bot, telegram_id: int) -> bool:
-    """Показывает /admin в меню команд только этому сотруднику.
-
-    Telegram вернёт ошибку, если человек ещё ни разу не писал боту, — тогда False.
-    """
-    try:
-        await bot.set_my_commands(STAFF_COMMANDS, scope=BotCommandScopeChat(chat_id=telegram_id))
-        return True
-    except Exception:
-        return False
+async def staff_ids(db: AsyncSession, club: Club) -> list[int]:
+    return list(await db.scalars(select(ClubStaff.telegram_id).where(ClubStaff.club_id == club.id)))
 
 
 async def reset_commands(bot: Bot, telegram_id: int) -> None:
-    """Убирает /admin из меню у бывшего сотрудника (возвращает общее меню гостя)."""
+    """Убирает личное меню команд человека (старое меню сотрудника с /admin)."""
     try:
         await bot.delete_my_commands(scope=BotCommandScopeChat(chat_id=telegram_id))
     except Exception:

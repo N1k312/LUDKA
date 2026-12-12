@@ -102,8 +102,18 @@ async def test_home_says_all_is_well(session, pbot):
     club, _ = await club_with_bot(session, "Arena", TOKEN_A)
     await subscription.extend(session, await session.get(Subscription, club.id), 30)
     await session.flush()
-    await pbot.send(say("/start"))
+    await pbot.send(nav("menu"))
     assert "Всё в порядке" in pbot.texts()[-1]
+
+
+async def test_start_opens_app_and_hides_chat_pult(session, pbot, telegram):
+    """По /start — пульт в приложении; кнопки чата спрятаны за «Запасной пульт в чате», он работает."""
+    await club_with_bot(session, "Arena", TOKEN_A)
+    await pbot.send(say("/start"))
+    assert "Пульт — в приложении" in pbot.texts()[-1]
+    assert labels(telegram) == ["📱 Открыть пульт", "Запасной пульт в чате"]
+    await pbot.send(nav("menu"))
+    assert "Заведения · 1" in pbot.texts()[-1]
 
 
 async def test_card_has_four_buttons_and_more(session, pbot, telegram):

@@ -135,8 +135,8 @@ async def test_owner_assigns_superadmin_previous_becomes_admin(session, bot_a):
     assert roles[NEWBIE] == StaffRole.OWNER and roles[SUPER_A] == StaffRole.ADMIN
     assert "суперадмин" in reply.text and "теперь админ" in reply.text
     assert greeting.chat_id == NEWBIE
-    [menu] = [c for c in bot_a.telegram.of(methods.SetMyCommands) if c.scope]
-    assert menu.scope.chat_id == NEWBIE and any(c.command == "admin" for c in menu.commands)
+    assert greeting.reply_markup.inline_keyboard[0][0].web_app.url.endswith("&tab=admin")
+    assert not bot_a.telegram.of(methods.SetMyCommands)  # меню команд спрятано, /admin — запасной путь
 
 
 async def test_superadmin_cannot_assign_superadmin_even_with_forged_request(session, bot_a):
