@@ -14,6 +14,7 @@ import {
   type Sector,
   type SpinResult,
   type Words,
+  onSettingsChanged,
   wordsOf,
 } from "./api";
 import { CaseGame, type CaseHandle } from "./CaseGame";
@@ -61,6 +62,27 @@ export function App() {
   }, [load]);
 
   useEffect(() => applyBranding(me?.branding, me?.club.style), [me?.branding, me?.club.style]);
+
+  // Изменили оформление, игры или призы во вкладке «Админ» — тема и лобби обновляются сразу.
+  // Вернулись в приложение (свернули и открыли) — тоже перечитываем: настройки мог поменять другой сотрудник.
+  // Во время игры не трогаем, чтобы не мешать анимации.
+  const playing = useRef(false);
+  playing.current = game !== null;
+  useEffect(() => {
+    let timer: number | undefined;
+    const refresh = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => { if (!playing.current) load(); }, 300);
+    };
+    const visible = () => { if (document.visibilityState === "visible") refresh(); };
+    const off = onSettingsChanged(refresh);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      off();
+      document.removeEventListener("visibilitychange", visible);
+      window.clearTimeout(timer);
+    };
+  }, [load]);
 
   // Системная кнопка «Назад»: из игры — в лобби, с других вкладок — к играм.
   useEffect(() => {

@@ -73,6 +73,7 @@ def isolated_settings(monkeypatch):
     monkeypatch.setattr(settings, "platform_owner_ids", "")
     monkeypatch.setattr(settings, "test_bot_token", None)
     monkeypatch.setattr(settings, "tunnel_metrics_url", None)
+    monkeypatch.setattr(settings, "webapp_version", "")
 
 
 @pytest.fixture

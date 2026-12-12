@@ -132,7 +132,7 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
 
   if (key === "GET /me") {
     const me: Me = {
-      club: { name: brandKey ? "Cyber Arena" : "Тестовый клуб", timezone: "Asia/Almaty", words: mockWords, style: mockStyle },
+      club: { name: brandKey ? "Cyber Arena" : "Тестовый клуб", timezone: "Asia/Almaty", words: mockWords, style: brandTouched ? brand.style : mockStyle },
       guest: { first_name: "Никита", registered: hasConsent && hasPhone && (!loginRequired || !!clubLogin),
                has_phone: hasPhone, has_consent: hasConsent, login_required: loginRequired, club_login: clubLogin },
       available: variant !== "unavailable",
@@ -140,7 +140,10 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
         type, title: TITLES[type], enabled: true, cooldown_seconds: 7 * 24 * 3600, next_play_at: nextAt,
       })),
       wheel: { enabled: true, cooldown_seconds: 7 * 24 * 3600, next_spin_at: nextAt },
-      branding,
+      branding: brandTouched
+        ? { ...branding, ...PALETTES[brand.palette], palette: brand.palette, code_prefix: brand.code_prefix,
+            logo_url: brand.logo_url, customized: true }
+        : branding,
       preview: params.has("preview"),
       visit: mockVisit,
       staff: !params.has("staff") ? null
@@ -368,6 +371,8 @@ let staff: StaffState = {
   can_invite_owner: false, invite_hours: 24,
 };
 
+// Поменяли оформление во вкладке «Админ» — /me отдаёт новое (как сервер).
+let brandTouched = false;
 let brand: BrandingState = {
   palette_matters: !barber, palettes: Object.entries(PALETTES).map(([key, p]) => ({ key, title: key, accent: p.accent })),
   palette: "classic", style_choice: !params.get("kind"), style: mockStyle ?? "tiles",
@@ -450,6 +455,7 @@ function admin2<T>(method: string, path: string, body: unknown): T | undefined {
       if (!owner) forbid("Своё оформление меняет суперадмин");
       brand = { ...brand, custom: { ...c, ...values, has_draft: true } };
     };
+    if (method !== "GET") brandTouched = true;
     if (method === "POST" && path === "/admin/branding") {
       if (b.code_prefix !== undefined && !/^[A-Z]{2,4}$/.test(String(b.code_prefix))) {
         throw new ApiError(422, "branding_error", "Префикс — от 2 до 4 латинских букв, например CA");

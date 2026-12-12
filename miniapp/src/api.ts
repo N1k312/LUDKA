@@ -312,7 +312,25 @@ export const isMock = import.meta.env.DEV && params.has("mock");
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
+// Настройки, которые видны в самом приложении: оформление, игры, призы, лимит.
+const SETTINGS_PATHS = ["/admin/branding", "/admin/games", "/admin/prizes", "/admin/cooldown"];
+const SETTINGS_EVENT = "app:settings-changed";
+
+/** Подписка на «настройки заведения изменились» — приложение перечитывает /me и сразу применяет. */
+export function onSettingsChanged(callback: () => void): () => void {
+  window.addEventListener(SETTINGS_EVENT, callback);
+  return () => window.removeEventListener(SETTINGS_EVENT, callback);
+}
+
 async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  const result = await send<T>(method, path, body);
+  if (method !== "GET" && SETTINGS_PATHS.some((p) => path.startsWith(p))) {
+    window.dispatchEvent(new Event(SETTINGS_EVENT));
+  }
+  return result;
+}
+
+async function send<T>(method: Method, path: string, body?: unknown): Promise<T> {
   if (isMock) return mockFetch<T>(method, path, body);
   const file = body instanceof Blob;
 

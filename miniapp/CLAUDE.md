@@ -20,7 +20,7 @@
 | `src/Platform.tsx` | пульт владельца платформы (`?platform=1`, заголовок `X-Platform`): список заведений, новое, карточка, оплата, бот, тип, правила, QR, доступ, сброс; разделы заведения — из `AdminPanel.tsx` (`setPlatformClub` → `X-Club-Id`) |
 | `src/AdminPanel.tsx` | разделы: «Гости», «Игры и призы», «Сотрудники» (ссылка-приглашение, `shareLink`), «Оформление» (черновик, `setPreview` → `?preview=1`). Картинки — `File` телом запроса |
 | `src/Scanner.tsx` | режим `?scan=1` для админа: сканер Telegram → `sendData` боту (промокод или QR гостя `VISIT-…` для отметки визита) |
-| `src/api.ts` | запросы с `initData` и `X-Bot-Id`, типы, `shareContact()` |
+| `src/api.ts` | запросы с `initData` и `X-Bot-Id`, типы, `shareContact()`; после изменения оформления, игр, призов или лимита — событие `onSettingsChanged`, `App.tsx` перечитывает `/me` и сразу применяет (и при возврате в приложение) |
 | `src/telegram.ts` | типы `Telegram.WebApp`, `haptic`, `goFullscreen`, `reducedMotion` |
 | `src/mock.ts` | мок бэкенда — **только** `npm run dev` с `?mock` |
 | `src/sound.ts`, `src/Confetti.tsx`, `src/format.ts`, `src/styles.css` | звук, конфетти, форматы дат, стили (всегда тёмные, `--accent` клуба, `--r-*` — цвета редкости) |

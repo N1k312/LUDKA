@@ -8,7 +8,7 @@
 docker compose -f docker-compose.yml -f deploy/compose.server.yml up -d --build
 ```
 
-- После изменения кода сервера достаточно `… up -d --build api`; Mini App или Caddyfile — `… up -d --build web`.
+- После изменения кода сервера достаточно `… up -d --build api`; Mini App или Caddyfile — `… up -d --build web` **После правки Mini App пересобирайте и `api`** (`… up -d --build api web`): при запуске API адрес приложения получает новую версию `&v=…`, и Telegram на всех устройствах откроет новую сборку, а не сохранённую старую.
 - После изменения `.env` контейнер нужно **пересоздать** (`up -d api`), простой `restart` не перечитывает `env_file`.
 - Миграции применяются при старте `api` сами.
 

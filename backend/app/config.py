@@ -1,3 +1,4 @@
+import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -6,6 +7,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # .env лежит в корне репозитория; в Docker переменные приходят из окружения.
 ROOT_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+# Метка запуска API — версия в адресе Mini App (&v=…). Каждая выкладка меняет адрес кнопок,
+# и Telegram (особенно на компьютере) не может открыть старую сохранённую копию страницы.
+STARTED_AT = str(int(time.time()))
 
 
 class Settings(BaseSettings):
@@ -45,6 +49,14 @@ class Settings(BaseSettings):
     # Сколько секунд initData из Mini App считается свежим.
     init_data_max_age_seconds: int = 24 * 3600
 
+    # Версия в адресе Mini App; None — метка запуска API, "" — без версии (тесты).
+    webapp_version: str | None = None
+
+    @property
+    def version_param(self) -> str:
+        version = STARTED_AT if self.webapp_version is None else self.webapp_version
+        return f"&v={version}" if version else ""
+
     @property
     def webapp_url(self) -> str:
         return self.miniapp_url or f"{self.base_url}/app/"
@@ -54,12 +66,12 @@ class Settings(BaseSettings):
 
         Подделать параметр бесполезно: initData проверяется токеном именно этого бота.
         """
-        return f"{self.webapp_url}?bot={bot_id}"
+        return f"{self.webapp_url}?bot={bot_id}{self.version_param}"
 
     @property
     def platform_webapp_url(self) -> str:
         """Пульт в Mini App: initData подписан токеном бота платформы (routes/platform_auth.py)."""
-        return f"{self.webapp_url}?platform=1"
+        return f"{self.webapp_url}?platform=1{self.version_param}"
 
 
 @lru_cache

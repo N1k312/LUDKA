@@ -169,3 +169,14 @@ async def test_pult_home_has_app_button(session, telegram, client, pbot):
     markup = telegram.of(methods.SendMessage)[-1].reply_markup
     first = markup.inline_keyboard[0][0]
     assert first.web_app and first.web_app.url.endswith("/app/?platform=1")
+
+
+def test_webapp_url_has_version(monkeypatch):
+    """Версия в адресе Mini App: после выкладки Telegram не открывает старую сохранённую страницу."""
+    from app.config import STARTED_AT, get_settings
+    settings = get_settings()
+    monkeypatch.setattr(settings, "webapp_version", None)
+    assert settings.webapp_url_for(5).endswith(f"?bot=5&v={STARTED_AT}")
+    assert settings.platform_webapp_url.endswith(f"?platform=1&v={STARTED_AT}")
+    monkeypatch.setattr(settings, "webapp_version", "")
+    assert settings.webapp_url_for(5).endswith("?bot=5")
