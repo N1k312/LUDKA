@@ -107,7 +107,7 @@ async def test_billing_lists_unpaid_soon_and_disabled(session, telegram, client,
 
     await pbot.send(nav("billing"))
     text = pbot.texts()[-1]
-    assert "Должник — не оплачено" in text and "(5 дн.)" in text and "Arena" not in text
+    assert "Должник — не оплачено" in text and "уже 5 дней" in text and "Arena" not in text
 
     disabled.status = ClubStatus.DISABLED
     await session.flush()

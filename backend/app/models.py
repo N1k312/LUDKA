@@ -399,6 +399,12 @@ class Subscription(Base):
     # и какое последнее напоминание уже ушло. Продление меняет срок — напоминания начинаются заново.
     reminded_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reminder_stage: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Отмена последнего продления (пульт → «Оплата» → «Отменить последнее продление»): каким был срок
+    # и статус до него и какую оплату он записал. Хранится одно продление; undo_at — когда продлили.
+    undo_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    undo_period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    undo_status: Mapped[str | None] = mapped_column(String(16))
+    undo_payment_id: Mapped[int | None] = mapped_column(BigInteger)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

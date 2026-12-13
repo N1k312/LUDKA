@@ -5,7 +5,8 @@
 
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import {
-  ApiError, api, setPlatformClub, type PlatformBilling, type PlatformCard, type PlatformClubRow, type PlatformData, type Today,
+  ApiError, api, setPlatformClub, type PlatformBilling, type PlatformCard, type PlatformClubRow, type PlatformData,
+  type PlatformSummary, type Today,
 } from "./api";
 import { TodayCard } from "./Admin";
 import { BrandingPage, GamesPage, GuestsPage, Loading, Page, StaffPage, VenuePage, useAction } from "./AdminPanel";
@@ -28,6 +29,7 @@ export function PlatformApp() {
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {
+    document.title = "Пульт";
     tg?.ready();
     tg?.expand();
     goFullscreen();
@@ -44,19 +46,21 @@ export function PlatformApp() {
   let screen;
   if (error) screen = <div className="notice"><div className="notice-icon"><Icon name="lock" size={34} /></div><h2>{error}</h2></div>;
   else if (creating) screen = <NewClub kinds={kinds} onBack={() => setCreating(false)} onCreated={open} />;
-  else if (clubId !== null) screen = <ClubScreen id={clubId} kinds={kinds} onBack={() => open(null)} />;
+  else if (clubId !== null) screen = <ClubScreen id={clubId} kinds={kinds} onBack={() => open(null)} onDeleted={() => open(null)} />;
   else screen = <ClubList onOpen={open} onNew={() => setCreating(true)} />;
 
   return (
     <>
       <div className="bg-layer" aria-hidden="true" />
       <div className="screen">
-      <header className="header">
-        <div>
-          <div className="club-name">Пульт</div>
-          <div className="header-sub">управление заведениями</div>
-        </div>
-      </header>
+      {clubId === null && !creating && (  // шапка — только на главной, внутри заведения не занимает место
+        <header className="header">
+          <div>
+            <div className="club-name">Пульт</div>
+            <div className="header-sub">управление заведениями</div>
+          </div>
+        </header>
+      )}
       <main className="content platform">{screen}</main>
       </div>
     </>
@@ -64,7 +68,7 @@ export function PlatformApp() {
 }
 
 function ClubList({ onOpen, onNew }: { onOpen: (id: number) => void; onNew: () => void }) {
-  const [list, setList] = useState<{ items: PlatformClubRow[]; attention: number } | null>(null);
+  const [list, setList] = useState<{ items: PlatformClubRow[]; attention: number; summary?: PlatformSummary } | null>(null);
   const { error, run } = useAction();
   useEffect(() => { run(() => api.platform.clubs()).then((r) => r && setList(r)); }, [run]);
 
@@ -74,6 +78,15 @@ function ClubList({ onOpen, onNew }: { onOpen: (id: number) => void; onNew: () =
       {error && <p className="error-text">{error}</p>}
       {!list ? <Loading /> : (
         <>
+          {list.summary && list.items.length > 0 && (
+            <section className="admin-card platform-summary">
+              <div className="admin-status">Пришло за {list.summary.month}: {money(list.summary.month_total)} ₸</div>
+              <p className="muted">
+                Оплачено {list.summary.paid} · не оплачено {list.summary.unpaid}
+                {list.summary.off ? ` · отключено ${list.summary.off}` : ""}
+              </p>
+            </section>
+          )}
           <p className="muted admin-role">
             {list.items.length === 0 ? "Заведений пока нет — создайте первое."
               : list.attention ? `Требуют внимания: ${list.attention}` : "Всё в порядке: все оплачены, боты подключены."}
@@ -81,7 +94,7 @@ function ClubList({ onOpen, onNew }: { onOpen: (id: number) => void; onNew: () =
           <div className="list-group">
             {list.items.map((c) => (
               <button key={c.id} className="list-row admin-row" onClick={() => onOpen(c.id)}>
-                <span className="rarity-dot" style={{ background: c.problems.length && c.mark === "ok" ? MARK.unpaid.color : MARK[c.mark].color }} />
+                <span className="rarity-dot" style={{ background: MARK[c.mark].color }} title={MARK[c.mark].title} />
                 <span className="admin-row-main">
                   <span>{c.name}</span>
                   <span className={`admin-row-sub ${c.problems.length ? "text-warn" : "muted"}`}>
@@ -136,9 +149,10 @@ function NewClub({ kinds, onBack, onCreated }: { kinds: Kinds; onBack: () => voi
   );
 }
 
-type Section = "card" | "today" | "guests" | "games" | "staff" | "branding" | "venue" | "billing" | "bot" | "kind" | "rules" | "qr" | "data";
+type Section = "card" | "today" | "guests" | "games" | "staff" | "branding" | "venue" | "billing" | "bot" | "kind" | "rules" | "qr"
+  | "data" | "name" | "delete";
 
-function ClubScreen({ id, kinds, onBack }: { id: number; kinds: Kinds; onBack: () => void }) {
+function ClubScreen({ id, kinds, onBack, onDeleted }: { id: number; kinds: Kinds; onBack: () => void; onDeleted: () => void }) {
   const [card, setCard] = useState<PlatformCard | null>(null);
   const [section, setSection] = useState<Section>("card");
   const { busy, error, run } = useAction();
@@ -166,6 +180,8 @@ function ClubScreen({ id, kinds, onBack }: { id: number; kinds: Kinds; onBack: (
     case "rules": return <RulesPage card={card} onBack={toCard} onSaved={(c) => { setCard(c); setSection("card"); }} />;
     case "qr": return <QrPage card={card} onBack={toCard} />;
     case "data": return <DataPage card={card} onBack={toCard} />;
+    case "name": return <NamePage card={card} onBack={toCard} onSaved={(c) => { setCard(c); setSection("card"); }} />;
+    case "delete": return <DeletePage card={card} onBack={toCard} onDeleted={onDeleted} />;
   }
 
   const access = async () => {
@@ -196,7 +212,7 @@ function ClubScreen({ id, kinds, onBack }: { id: number; kinds: Kinds; onBack: (
         </dl>
       </section>
       {card.warnings.map((w) => <p key={w} className="admin-warning">{w}</p>)}
-      {card.launch && <LaunchSteps steps={card.launch} onOpen={(s) => setSection(s as Section)} />}
+      {card.launch && <LaunchSteps key={card.id} steps={card.launch} onOpen={(s) => setSection(s as Section)} />}
 
       <div className="list-caption">Заведение</div>
       <div className="list-group">
@@ -210,16 +226,23 @@ function ClubScreen({ id, kinds, onBack }: { id: number; kinds: Kinds; onBack: (
 
       <div className="list-caption">Настройки</div>
       <div className="list-group">
-        {row("clock", "Оплата", "billing", card.subscription)}
+        {row("clock", "Оплата", "billing")}
         {row("link", "Бот", "bot", card.bot ? `@${card.bot}` : "не подключён")}
         {row("qr", "QR для кассы", "qr")}
         {row("rules", "Правила акции", "rules", card.rules ? "заданы" : "не заданы")}
+        {row("store", "Название", "name", card.name)}
         {row("tool", "Тип заведения", "kind", card.kind_title)}
-        {row("trash", "Сброс данных", "data")}
+      </div>
+
+      <div className="list-caption danger-caption">Опасная зона</div>
+      <div className="list-group">
+        {row("trash", "Сброс данных", "data", "ожидание, регистрация гостя, очистка")}
+        {card.can_delete && row("trash", "Удалить заведение", "delete", "целиком, без возврата")}
       </div>
       <button className={`button ${card.disabled ? "" : "button-secondary"}`} disabled={busy} onClick={access}>
         {card.disabled ? "Вернуть доступ" : "Отключить доступ"}
       </button>
+      {!card.disabled && <p className="muted admin-footer">Удалить заведение целиком можно после отключения доступа.</p>}
     </Page>
   );
 }
@@ -227,9 +250,23 @@ function ClubScreen({ id, kinds, onBack }: { id: number; kinds: Kinds; onBack: (
 /** «Готово к запуску»: галочки ставит сервер; нажатие на несделанный шаг открывает его раздел. */
 function LaunchSteps({ steps, onOpen }: { steps: NonNullable<PlatformCard["launch"]>; onOpen: (section: string) => void }) {
   const done = steps.filter((s) => s.done).length;
+  const [open, setOpen] = useState(false);  // свёрнуто одной строкой — карточка короче
+  const next = steps.find((s) => !s.done);
+  if (!open) return (
+    <div className="list-group launch-steps">
+      <button className="list-row" onClick={() => setOpen(true)}>
+        <span className="launch-mark" />
+        <span className="admin-row-main">
+          <span>Готово к запуску: {done} из {steps.length}</span>
+          {next && <span className="muted admin-row-sub">Дальше: {next.hint || next.title}</span>}
+        </span>
+        <Icon name="chevron" size={18} className="game-row-chevron launch-chevron" />
+      </button>
+    </div>
+  );
   return (
     <>
-      <div className="list-caption">Готово к запуску: {done} из {steps.length}</div>
+      <button className="list-caption launch-toggle" onClick={() => setOpen(false)}>Готово к запуску: {done} из {steps.length} · свернуть</button>
       <div className="list-group launch-steps">
         {steps.map((s) => {
           const body = (
@@ -277,6 +314,12 @@ function BillingPage({ id, tz, back, onBack }: { id: number; tz: string; back: s
     const s = await run(() => api.platform.extend(id, days, sum));
     if (s) { setState(s); setAmount(""); setNote(`Продлено: ${s.subscription}.`); }
   };
+  const undo = async () => {
+    const what = state?.undo?.payment ? "Срок вернётся к прежнему, запись об оплате удалится." : "Срок вернётся к прежнему.";
+    if (!(await confirmAction(`Отменить последнее продление? ${what}`))) return;
+    const s = await run(() => api.platform.undoExtend(id));
+    if (s) { setState(s); setNote(`Продление отменено: ${s.subscription}.`); }
+  };
 
   return (
     <Page title="Оплата" onBack={onBack} back={back}>
@@ -306,15 +349,19 @@ function BillingPage({ id, tz, back, onBack }: { id: number; tz: string; back: s
               {state.payments.map((p) => (
                 <div key={p.paid_at} className="list-row admin-row">
                   <span className="admin-row-main">
-                    <span>{p.amount} {p.currency === "KZT" ? "₸" : p.currency}</span>
+                    <span>{money(p.amount)} {p.currency === "KZT" ? "₸" : p.currency}</span>
                     <span className="muted admin-row-sub">{formatDate(p.paid_at, tz)}{p.comment ? ` · ${p.comment}` : ""}</span>
                   </span>
                 </div>
               ))}
             </div>
           )}
+          {state.undo && (
+            <button className="button button-secondary" disabled={busy} onClick={undo}>Отменить последнее продление</button>
+          )}
           <p className="muted admin-footer">
-            Сам срок не продлевается: после оплаты нажмите нужный срок. Если заведение не заплатило, игры работают, пока вы не отключите доступ.
+            Срок продлевается, только когда вы отмечаете оплату здесь. Если заведение не заплатило, игры не останавливаются —
+            отключите доступ сами в карточке заведения.
           </p>
         </>
       )}
@@ -345,7 +392,7 @@ function BotPage({ card, onBack, onSaved }: { card: PlatformCard; onBack: () => 
           {card.bot ? "Обновить токен" : "Подключить"}
         </button>
       </form>
-      <p className="muted admin-footer">Токен хранится только в зашифрованном виде. Вебхук, кнопка «Открыть приложение», описание и команды настроятся сами.</p>
+      <p className="muted admin-footer">Токен хранится только в зашифрованном виде. Вебхук, кнопка «Открыть приложение» и описание бота настроятся сами.</p>
     </Page>
   );
 }
@@ -489,6 +536,57 @@ function DataPage({ card, onBack }: { card: PlatformCard; onBack: () => void }) 
           </section>
         </>
       )}
+    </Page>
+  );
+}
+
+function NamePage({ card, onBack, onSaved }: { card: PlatformCard; onBack: () => void; onSaved: (c: PlatformCard) => void }) {
+  const [name, setName] = useState(card.name);
+  const { busy, error, run } = useAction();
+  const clean = name.trim().replace(/\s+/g, " ");
+  return (
+    <Page title="Название" onBack={onBack} back={card.name}>
+      <form className="admin-form" onSubmit={async (e) => {
+        e.preventDefault();
+        const c = await run(() => api.platform.rename(card.id, clean));
+        if (c) onSaved(c);
+      }}>
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={128} autoFocus />
+        {error && <p className="error-text">{error}</p>}
+        <button className="button" type="submit" disabled={busy || clean.length < 2 || clean === card.name}>Сохранить</button>
+      </form>
+      <p className="muted admin-footer">
+        Название видят гости и сотрудники в приложении, в правилах и на постере. Описание бота обновится само;
+        имя бота в списке чатов Telegram меняется в @BotFather.
+      </p>
+    </Page>
+  );
+}
+
+function DeletePage({ card, onBack, onDeleted }: { card: PlatformCard; onBack: () => void; onDeleted: () => void }) {
+  const [confirm, setConfirm] = useState("");
+  const { busy, error, run } = useAction();
+  const remove = async () => {
+    if (!(await confirmAction(`Удалить «${card.name}» навсегда? Вернуть можно только из бэкапа.`))) return;
+    const r = await run(() => api.platform.remove(card.id, confirm));
+    if (r) onDeleted();
+  };
+  return (
+    <Page title="Удалить заведение" onBack={onBack} back={card.name}>
+      <section className="admin-card tone-bad">
+        <div className="admin-status">Удаляется всё</div>
+        <p className="muted">
+          Гости, игры, промокоды, призы, сотрудники, оплаты, оформление, картинки и правила. Бот перестанет отвечать
+          (сам бот в Telegram останется у владельца заведения). Отменить нельзя — только из ежедневного бэкапа.
+        </p>
+        <label className="field">
+          <span>Для подтверждения напишите название: {card.name}</span>
+          <input className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />
+        </label>
+        {error && <p className="error-text">{error}</p>}
+        <button className="button button-danger" disabled={busy || confirm.trim().toLowerCase() !== card.name.trim().toLowerCase()}
+          onClick={remove}>Удалить навсегда</button>
+      </section>
     </Page>
   );
 }

@@ -143,8 +143,11 @@ def human_seconds(seconds: int) -> str:
     return f"{seconds} с"
 
 
-def sub_line(sub: Subscription | None, club: Club) -> str:
-    """Подписка словами. Неоплата игры не останавливает — доступ отключает владелец вручную."""
+def sub_line(sub: Subscription | None, club: Club, short: bool = False) -> str:
+    """Подписка словами. Неоплата игры не останавливает — доступ отключает владелец вручную.
+
+    short — без «игры работают»: для списка заведений.
+    """
     if sub is None:
         return "нет"
     now = datetime.now(UTC)
@@ -156,8 +159,11 @@ def sub_line(sub: Subscription | None, club: Club) -> str:
         return f"пробный период до {clubs.local(until, club)}"
     if status == SubscriptionStatus.ACTIVE:
         return f"оплачено до {clubs.local(until, club)}"
-    since = f"с {clubs.local(until, club)} " if until else ""
-    return f"⚠️ не оплачено {since}({subscription.unpaid_days(sub, now)} дн.), игры работают"
+    days = subscription.unpaid_days(sub, now)
+    line = "⚠️ не оплачено" + (f" с {clubs.local(until, club)}" if until else "")
+    if days:
+        line += f" — уже {subscription.days_word(days)}"
+    return line if short else f"{line}, игры работают"
 
 
 def access_mark(club: Club, sub: Subscription | None) -> str:
@@ -297,7 +303,7 @@ def problems(club: Club, club_bot: ClubBot | None, sub: Subscription | None, pri
     if mark == "⏸":
         found.append("доступ отключён")
     elif mark != "🟢":
-        found.append(sub_line(sub, club).removeprefix("⚠️ "))
+        found.append(sub_line(sub, club, short=True).removeprefix("⚠️ "))
     if club_bot is None:
         found.append("бот не подключён")
     if prize_count == 0:

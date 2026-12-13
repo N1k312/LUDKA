@@ -8,7 +8,10 @@
 
 import asyncio
 import io
-from datetime import UTC, datetime
+from contextlib import suppress
+from datetime import datetime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
 from typing import Annotated
 
 import segno
@@ -22,6 +25,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.bots.registry import registry
 from app.bots.notify import notify_club_owner
 from app.bots.setup import BotSetupError, connect_bot
 from app.db import get_session
@@ -50,6 +54,9 @@ from app.services.wheel import GAME_TITLES, GAMES
 router = APIRouter(prefix="/api/platform", tags=["platform"])
 
 MARKS = {"🟢": "ok", "⏳": "soon", "⚠️": "unpaid", "⏸": "off"}
+ALMATY = ZoneInfo("Asia/Almaty")  # месяц для сводки — по времени владельца платформы
+MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь",
+          "ноябрь", "декабрь"]
 
 
 def owner(authorization: Annotated[str | None, Header()] = None) -> WebAppUser:
@@ -103,7 +110,22 @@ async def club_list(user: Owner, db: Db) -> dict:
             "mark": MARKS[access_mark(club, sub)], "problems": found,
         })
     items.sort(key=lambda c: (not c["problems"], c["id"]))  # сверху — требуют внимания
-    return {"items": items, "attention": sum(1 for c in items if c["problems"])}
+    return {"items": items, "attention": sum(1 for c in items if c["problems"]),
+            "summary": await money_summary(db, [m for _, _, m in ((c, b, access_mark(c, s)) for c, b, s in rows)])}
+
+
+async def money_summary(db: AsyncSession, marks: list[str]) -> dict:
+    """Сводка на главной пульта: сколько заведений оплачено и сколько денег пришло в этом месяце (по Алматы)."""
+    now = datetime.now(ALMATY)
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    total = await db.scalar(select(func.coalesce(func.sum(Payment.amount), 0)).where(Payment.paid_at >= month_start))
+    return {
+        "paid": sum(1 for m in marks if m in ("🟢", "⏳")),
+        "unpaid": sum(1 for m in marks if m == "⚠️"),
+        "off": sum(1 for m in marks if m == "⏸"),
+        "month": MONTHS[now.month - 1],
+        "month_total": format(Decimal(total).normalize(), "f"),
+    }
 
 
 class NewClub(BaseModel):
@@ -113,9 +135,10 @@ class NewClub(BaseModel):
 
 @router.post("/clubs")
 async def create(body: NewClub, user: Owner, db: Db) -> dict:
-    name = body.name.strip()
-    if not 2 <= len(name) <= 128:
-        raise api_error(422, "bad_name", "Название — от 2 до 128 символов")
+    try:
+        name = clubs.clean_name(body.name)
+    except ValueError as e:
+        raise api_error(422, "bad_name", str(e)) from None
     club = await clubs.create_club(db, name, kind=body.kind, starter_prizes=True)
     await db.commit()
     return await card(db, club)
@@ -133,8 +156,6 @@ async def card(db: AsyncSession, club: Club) -> dict:
     warnings = []
     if disabled:
         warnings.append("Доступ отключён: гости не могут играть. Данные и бот сохранены.")
-    elif sub and subscription.compute_status(sub, datetime.now(UTC)).value == "past_due":
-        warnings.append("Не оплачено. Игры работают, пока вы не отключите доступ.")
     if not sum(p.weight for p in prizes):
         warnings.append("Нет призов — игры не работают")
     # Бот, суперадмин, пустой приз — шаги «Готово к запуску», не предупреждения.
@@ -146,6 +167,7 @@ async def card(db: AsyncSession, club: Club) -> dict:
         "link": start_link(club_bot.username) if club_bot else None,
         "subscription": plain(sub_line(sub, club)), "mark": MARKS[access_mark(club, sub)],
         "disabled": disabled,
+        "can_delete": disabled,  # удалить целиком можно только отключённое заведение
         "games": [GAME_TITLES[g] for g in GAMES if configs[g].enabled],
         "prizes": len(prizes),
         "limit": f"после {visit_words(club).gen}" if after_visit(club) else f"раз в {human_seconds(club.cooldown_seconds)}",
@@ -180,6 +202,24 @@ async def set_kind(club_id: int, body: KindRequest, user: Owner, db: Db) -> dict
     club = await get_club(db, club_id)
     if await clubs.set_business_type(db, club, body.kind):
         await db.commit()  # тип сохранён, даже если Telegram не примет описание бота
+        await refresh_description(db, club)
+    return await card(db, club)
+
+
+class NameRequest(BaseModel):
+    name: str = Field(max_length=200)
+
+
+@router.put("/clubs/{club_id}/name")
+async def rename(club_id: int, body: NameRequest, user: Owner, db: Db) -> dict:
+    """Новое название заведения; описание бота в Telegram обновляется (имя бота — в @BotFather)."""
+    club = await get_club(db, club_id)
+    try:
+        changed = await clubs.rename_club(db, club, body.name)
+    except ValueError as e:
+        raise api_error(422, "bad_name", str(e)) from None
+    if changed:
+        await db.commit()  # название сохранено, даже если Telegram не примет описание
         await refresh_description(db, club)
     return await card(db, club)
 
@@ -221,7 +261,20 @@ async def billing(club_id: int, user: Owner, db: Db) -> dict:
         "repeat": {"days": last.days, "amount": format(last.amount.normalize(), "f")} if last else None,
         "payments": [{"paid_at": p.paid_at, "amount": format(p.amount.normalize(), "f"), "currency": p.currency,
                       "comment": p.comment} for p in payments],
+        # Последнее продление можно отменить 7 дней (нажали не тот срок)
+        "undo": {"at": sub.undo_at, "payment": sub.undo_payment_id is not None}
+        if subscription.can_undo(sub) else None,
     }
+
+
+@router.post("/clubs/{club_id}/undo-extend")
+async def undo_extend(club_id: int, user: Owner, db: Db) -> dict:
+    club = await get_club(db, club_id)
+    sub = await db.get(Subscription, club.id)
+    if sub is None or not await subscription.undo_extend(db, sub):
+        raise api_error(409, "nothing_to_undo", "Отменять нечего: продлений за последние 7 дней нет")
+    await db.commit()
+    return await billing(club_id, user, db)
 
 
 class ExtendRequest(BaseModel):
@@ -371,3 +424,23 @@ async def wipe(club_id: int, body: WipeRequest, user: Owner, db: Db) -> dict:
     counts = await clubs.wipe_game_data(db, club)
     await db.commit()
     return counts
+
+
+@router.delete("/clubs/{club_id}")
+async def delete_club(club_id: int, body: WipeRequest, user: Owner, db: Db) -> dict:
+    """Удаляет заведение целиком — только отключённое и только если прислано его название."""
+    club = await get_club(db, club_id)
+    if club.status == ClubStatus.ACTIVE:
+        raise api_error(409, "club_active", "Сначала отключите доступ заведению")
+    if body.confirm.strip().casefold() != club.name.strip().casefold():
+        raise api_error(422, "confirm_mismatch", "Название не совпало — ничего не удалено")
+    club_bot = await db.scalar(select(ClubBot).where(ClubBot.club_id == club.id))
+    bot = registry.get(club_bot) if club_bot else None
+    name = club.name
+    await clubs.delete_club(db, club)
+    await db.commit()  # сначала база: сбой Telegram удаление не отменяет
+    if club_bot is not None:
+        with suppress(TelegramAPIError):
+            await bot.delete_webhook()  # бот больше не будет присылать сюда сообщения
+        registry.forget(club_bot.bot_id)
+    return {"deleted": name}

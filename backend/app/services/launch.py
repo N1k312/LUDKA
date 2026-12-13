@@ -46,7 +46,7 @@ async def steps(db: AsyncSession, club: Club, summary: dict | None = None) -> li
         Step("owner", "Суперадмин назначен", s["owner"] is not None,
              "Пригласите владельца или управляющего заведения", "staff"),
         Step("rules", "Правила акции написаны", bool((club.rules_text or "").strip()),
-             "Лимит, цвета редкости, сроки", "rules"),
+             "Вставьте шаблон, проверьте и сохраните", "rules"),
         Step("play", "Пробная игра", played, play_hint, "qr"),
         Step("redeem", "Промокод погашен на кассе", redeemed,
              f"Покажите выигранный промокод {staff} — пусть погасит", None),

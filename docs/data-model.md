@@ -18,7 +18,7 @@
 | `play_credits` | id | попытки за визит или покупку (барбершоп, кофейня): club_id, guest_id (составной FK на гостя), granted_by (telegram_id сотрудника), granted_at, expires_at (+14 дней), used_at, play_id (составной FK на игру). Логика — `services/visits.py` |
 | `prize_codes` | **code** (UNIQUE на платформе) | club_id, guest_id, prize_option_id, play_id, title (копия на момент выдачи), expires_at, redeemed_at, redeemed_by (telegram_id) |
 | `redemption_log` | id | club_id, code (без FK — пишутся и несуществующие), admin_id, action `check`/`redeem`, result |
-| `subscriptions` | club_id | status `trial`/`active`/`past_due` («не оплачено», игры работают)/`canceled` (только старая консольная отмена), trial_ends_at, current_period_end, reminded_until + reminder_stage (о каком сроке «оплачено до» и какое напоминание об оплате уже ушло: 1 — за 3 дня, 2 — срок прошёл, 3 — неделя неоплаты) |
+| `subscriptions` | club_id | status `trial`/`active`/`past_due` («не оплачено», игры работают)/`canceled` (только старая консольная отмена), trial_ends_at, current_period_end, reminded_until + reminder_stage (о каком сроке «оплачено до» и какое напоминание об оплате уже ушло: 1 — за 3 дня, 2 — срок прошёл, 3 — неделя неоплаты); undo_at, undo_period_end, undo_status, undo_payment_id — для «Отменить последнее продление» (одно продление, 7 дней, `subscription.undo_extend`) |
 | `payments` | id | club_id, amount NUMERIC(12,2) > 0, currency `KZT`, paid_at, days (на сколько дней продлили — кнопка «Как в прошлый раз»; у старых записей пусто), comment |
 
 Владельцы платформы в базе не хранятся — `PLATFORM_OWNER_IDS` в `.env`.

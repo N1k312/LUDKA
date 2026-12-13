@@ -236,21 +236,20 @@ function pCard(c: (typeof pClubs)[number]) {
   const kindTitle = KINDS.find((k) => k.key === c.kind)!.title;
   const warnings = [
     ...(c.disabled ? ["Доступ отключён: гости не могут играть. Данные и бот сохранены."] : []),
-    ...(c.mark === "unpaid" && !c.disabled ? ["Не оплачено. Игры работают, пока вы не отключите доступ."] : []),
   ];
   const steps = [
     { key: "bot", title: "Бот подключён", done: !!c.bot, hint: "Токен из @BotFather", section: "bot" },
     { key: "prizes", title: "Призы и игры настроены", done: true, hint: "", section: "games" },
     { key: "owner", title: "Суперадмин назначен", done: !!c.owner, hint: "Пригласите владельца или управляющего заведения", section: "staff" },
-    { key: "rules", title: "Правила акции написаны", done: !!c.rules, hint: "Лимит, цвета редкости, сроки", section: "rules" },
+    { key: "rules", title: "Правила акции написаны", done: !!c.rules, hint: "Вставьте шаблон, проверьте и сохраните", section: "rules" },
     { key: "play", title: "Пробная игра", done: !!c.bot && !!c.owner, hint: "Отсканируйте QR для кассы как гость и сыграйте", section: "qr" },
     { key: "redeem", title: "Промокод погашен на кассе", done: !!c.bot && !!c.owner, hint: "Покажите выигранный промокод администратору — пусть погасит", section: null },
   ];
   return {
     id: c.id, name: c.name, kind: c.kind, kind_title: kindTitle, after_visit: c.kind !== "club", timezone: "Asia/Almaty",
     bot: c.bot, link: c.bot ? `https://t.me/${c.bot}?start=desk` : null,
-    subscription: c.disabled ? "доступ отключён" : c.mark === "unpaid" ? "не оплачено (5 дн.)" : c.mark === "soon" ? "пробный до 14.12.2026" : "оплачено до 12.01.2027",
-    mark: c.disabled ? "off" : c.mark, disabled: c.disabled, games: ["Колесо", "Кейс"], prizes: 6,
+    subscription: c.disabled ? "доступ отключён" : c.mark === "unpaid" ? "не оплачено с 08.12.2026 — уже 5 дней, игры работают" : c.mark === "soon" ? "пробный до 14.12.2026" : "оплачено до 12.01.2027",
+    mark: c.disabled ? "off" : c.mark, disabled: c.disabled, can_delete: c.disabled, games: ["Колесо", "Кейс"], prizes: 6,
     limit: c.kind === "barber" ? "после визита" : c.kind === "coffee" ? "после покупки" : "раз в 7 дн.",
     period: { plays: 128, redeemed: 41, visits: c.kind === "club" ? 0 : 37, visits_label: c.kind === "coffee" ? "покупок" : "визитов" },
     owner: c.owner, admins: 2, rules: c.rules, rules_max: 3500,
@@ -263,10 +262,11 @@ function pFind(path: string) {
   if (!c) throw new ApiError(404, "club_not_found", "Заведение не найдено");
   return c;
 }
+let pUndo: { at: string; payment: boolean } | null = null;
 function pBilling(c: (typeof pClubs)[number]) {
   const last = pPayments[0];
   return { subscription: pCard(c).subscription, extend_days: [30, 90, 365], payments: pPayments,
-    repeat: last ? { days: 30, amount: last.amount } : null };
+    repeat: last ? { days: 30, amount: last.amount } : null, undo: pUndo };
 }
 function mockPlatform<T>(method: string, path: string, body: unknown): T {
   const b = (body ?? {}) as Record<string, unknown>;
@@ -274,10 +274,13 @@ function mockPlatform<T>(method: string, path: string, body: unknown): T {
   if (path === "/platform/clubs" && method === "GET") {
     const items = pClubs.map((c) => {
       const card = pCard(c);
-      const problems = [...(c.mark === "unpaid" ? ["не оплачено (5 дн.)"] : []), ...(c.bot ? [] : ["бот не подключён"])];
+      const problems = [...(c.mark === "unpaid" ? ["не оплачено с 08.12.2026 — уже 5 дней"] : []), ...(c.bot ? [] : ["бот не подключён"])];
       return { id: c.id, name: c.name, kind: card.kind_title, bot: c.bot, mark: card.mark, problems };
     }).sort((x, y) => Number(!x.problems.length) - Number(!y.problems.length));
-    return { items, attention: items.filter((i) => i.problems.length).length } as T;
+    const marks = items.map((i) => i.mark);
+    const summary = { paid: marks.filter((m) => m === "ok" || m === "soon").length, unpaid: marks.filter((m) => m === "unpaid").length,
+      off: marks.filter((m) => m === "off").length, month: "декабрь", month_total: "60000" };
+    return { items, attention: items.filter((i) => i.problems.length).length, summary } as T;
   }
   if (path === "/platform/clubs" && method === "POST") {
     const name = String(b.name ?? "").trim();
@@ -288,8 +291,20 @@ function mockPlatform<T>(method: string, path: string, body: unknown): T {
   }
   const c = pFind(path);
   const tail = path.split("/").slice(4).join("/");
-  if (tail === "") return pCard(c) as T;
+  if (tail === "" && method === "GET") return pCard(c) as T;
   if (tail === "kind") { c.kind = String(b.kind); return pCard(c) as T; }
+  if (tail === "name") {
+    const name = String(b.name ?? "").trim();
+    if (name.length < 2) throw new ApiError(422, "bad_name", "Название — от 2 до 128 символов");
+    c.name = name;
+    return pCard(c) as T;
+  }
+  if (tail === "" && method === "DELETE") {
+    if (!c.disabled) throw new ApiError(409, "club_active", "Сначала отключите доступ заведению");
+    if (String(b.confirm ?? "").trim().toLowerCase() !== c.name.toLowerCase()) throw new ApiError(422, "confirm_mismatch", "Название не совпало — ничего не удалено");
+    pClubs.splice(pClubs.indexOf(c), 1);
+    return { deleted: c.name } as T;
+  }
   if (tail === "bot") {
     const token = String(b.token ?? "");
     if (!/^\d+:[\w-]{30,}$/.test(token)) throw new ApiError(422, "bad_token", "Это не похоже на токен бота. Скопируйте токен из @BotFather целиком");
@@ -301,6 +316,14 @@ function mockPlatform<T>(method: string, path: string, body: unknown): T {
   if (tail === "extend") {
     if (b.amount) pPayments.unshift({ paid_at: new Date().toISOString(), amount: String(b.amount).replace(/\s/g, ""), currency: "KZT", comment: "через пульт в Mini App" });
     c.mark = "ok";
+    pUndo = { at: new Date().toISOString(), payment: Boolean(b.amount) };
+    return pBilling(c) as T;
+  }
+  if (tail === "undo-extend") {
+    if (!pUndo) throw new ApiError(409, "nothing_to_undo", "Отменять нечего");
+    if (pUndo.payment) pPayments.shift();
+    pUndo = null;
+    c.mark = "unpaid";
     return pBilling(c) as T;
   }
   if (tail === "access") { c.disabled = !b.enabled; return pCard(c) as T; }

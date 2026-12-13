@@ -1,5 +1,6 @@
 """Операции суперадмина над клубами — общие для бота платформы и консоли app.cli."""
 
+import shutil
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -266,3 +267,36 @@ async def reset_guest_registration(db: AsyncSession, club: Club, telegram_id: in
         .values(phone=None, consent_at=None)
     )
     return result.rowcount > 0
+
+
+NAME_MIN, NAME_MAX = 2, 128
+
+
+def clean_name(raw: str) -> str:
+    """Название заведения: 2–128 символов без лишних пробелов. ValueError — с причиной для экрана."""
+    name = " ".join(raw.split())
+    if not NAME_MIN <= len(name) <= NAME_MAX:
+        raise ValueError(f"Название — от {NAME_MIN} до {NAME_MAX} символов")
+    return name
+
+
+async def rename_club(db: AsyncSession, club: Club, raw: str) -> bool:
+    """Новое название (видят гости и сотрудники). False — не изменилось."""
+    name = clean_name(raw)
+    if name == club.name:
+        return False
+    club.name = name
+    await db.flush()
+    return True
+
+
+async def delete_club(db: AsyncSession, club: Club) -> None:
+    """Удаляет заведение целиком: всё, что связано с ним в базе (каскадом), и его картинки.
+
+    Только для отключённого заведения — проверяет вызывающий код. Вебхук бота снимает роут:
+    это Telegram, здесь — только база и файлы.
+    """
+    folder = branding.media_dir() / str(club.id)
+    await db.delete(club)
+    await db.flush()
+    shutil.rmtree(folder, ignore_errors=True)

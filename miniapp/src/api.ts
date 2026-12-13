@@ -446,6 +446,8 @@ export interface PlatformCard {
   subscription: string;
   mark: PlatformClubRow["mark"];
   disabled: boolean;
+  /** Удалить целиком можно только отключённое заведение. */
+  can_delete?: boolean;
   games: string[];
   prizes: number;
   limit: string;
@@ -468,6 +470,17 @@ export interface PlatformBilling {
   /** «Как в прошлый раз»: срок и сумма последней оплаты. */
   repeat: { days: number; amount: string } | null;
   payments: { paid_at: string; amount: string; currency: string; comment: string | null }[];
+  /** Последнее продление можно отменить 7 дней: когда продлили и была ли записана оплата. */
+  undo?: { at: string; payment: boolean } | null;
+}
+
+/** Сводка на главной пульта. */
+export interface PlatformSummary {
+  paid: number;
+  unpaid: number;
+  off: number;
+  month: string;
+  month_total: string;
 }
 
 export interface PlatformData {
@@ -531,14 +544,16 @@ export const api = {
   },
   platform: {
     me: () => request<{ name: string; kinds: { key: string; title: string }[]; extend_days: number[] }>("GET", "/platform/me"),
-    clubs: () => request<{ items: PlatformClubRow[]; attention: number }>("GET", "/platform/clubs"),
+    clubs: () => request<{ items: PlatformClubRow[]; attention: number; summary?: PlatformSummary }>("GET", "/platform/clubs"),
     create: (name: string, kind: string) => request<PlatformCard>("POST", "/platform/clubs", { name, kind }),
     card: (id: number) => request<PlatformCard>("GET", `/platform/clubs/${id}`),
+    rename: (id: number, name: string) => request<PlatformCard>("PUT", `/platform/clubs/${id}/name`, { name }),
     kind: (id: number, kind: string) => request<PlatformCard>("POST", `/platform/clubs/${id}/kind`, { kind }),
     bot: (id: number, token: string) => request<PlatformCard>("POST", `/platform/clubs/${id}/bot`, { token }),
     billing: (id: number) => request<PlatformBilling>("GET", `/platform/clubs/${id}/billing`),
     extend: (id: number, days: number, amount: string) =>
       request<PlatformBilling>("POST", `/platform/clubs/${id}/extend`, { days, amount }),
+    undoExtend: (id: number) => request<PlatformBilling>("POST", `/platform/clubs/${id}/undo-extend`),
     access: (id: number, enabled: boolean) => request<PlatformCard>("POST", `/platform/clubs/${id}/access`, { enabled }),
     rules: (id: number, text: string) => request<PlatformCard>("PUT", `/platform/clubs/${id}/rules`, { text }),
     qr: (id: number) => request<Blob>("GET", `/platform/clubs/${id}/qr`),
@@ -549,6 +564,8 @@ export const api = {
       request<{ reset: boolean }>("POST", `/platform/clubs/${id}/guests/${guestId}/reset-registration`),
     wipe: (id: number, confirm: string) =>
       request<Record<string, number>>("POST", `/platform/clubs/${id}/wipe`, { confirm }),
+    remove: (id: number, confirm: string) =>
+      request<{ deleted: string }>("DELETE", `/platform/clubs/${id}`, { confirm }),
   },
 };
 

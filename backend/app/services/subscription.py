@@ -16,7 +16,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Club, ClubStatus, Payment, Subscription, SubscriptionStatus
@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 TRIAL_PERIOD = timedelta(days=14)
 DUE_SOON = timedelta(days=3)  # «скоро к оплате» в пульте
+UNDO_WINDOW = timedelta(days=7)  # сколько можно отменить последнее продление
 PLAYABLE = {SubscriptionStatus.TRIAL, SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE}
 
 
@@ -112,6 +113,7 @@ async def extend(
     """
     now = now or datetime.now(UTC)
     until = paid_until(sub)
+    sub.undo_at, sub.undo_period_end, sub.undo_status = now, sub.current_period_end, sub.status.value
     start = until if until and until > now and sub.status != SubscriptionStatus.CANCELED else now
     sub.current_period_end = start + timedelta(days=days)
     sub.status = SubscriptionStatus.ACTIVE
@@ -121,7 +123,36 @@ async def extend(
         payment = Payment(club_id=sub.club_id, amount=amount, paid_at=now, days=days, comment=comment)
         db.add(payment)
     await db.flush()
+    sub.undo_payment_id = payment.id if payment else None
+    await db.flush()
     return payment
+
+
+def can_undo(sub: Subscription | None, now: datetime | None = None) -> bool:
+    """Последнее продление можно отменить в течение UNDO_WINDOW — на случай, если нажали не тот срок."""
+    return bool(sub and sub.undo_at and (now or datetime.now(UTC)) - sub.undo_at < UNDO_WINDOW)
+
+
+async def undo_extend(db: AsyncSession, sub: Subscription, now: datetime | None = None) -> bool:
+    """Отменяет последнее продление: срок и статус — как были, записанная им оплата удаляется."""
+    if not can_undo(sub, now):
+        return False
+    if sub.undo_payment_id:
+        await db.execute(delete(Payment).where(Payment.id == sub.undo_payment_id, Payment.club_id == sub.club_id))
+    sub.current_period_end = sub.undo_period_end
+    sub.status = SubscriptionStatus(sub.undo_status)
+    sub.undo_at = sub.undo_period_end = sub.undo_status = sub.undo_payment_id = None
+    await db.flush()
+    return True
+
+
+def days_word(n: int) -> str:
+    """5 → «5 дней», 1 → «1 день», 3 → «3 дня»."""
+    if n % 10 == 1 and n % 100 != 11:
+        return f"{n} день"
+    if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
+        return f"{n} дня"
+    return f"{n} дней"
 
 
 async def cancel(db: AsyncSession, sub: Subscription) -> None:

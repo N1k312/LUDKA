@@ -4,11 +4,13 @@
 разделы заведения — /api/admin/* с X-Club-Id от имени владельца платформы.
 """
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from aiogram import methods
 from sqlalchemy import select
 
-from app.models import Club, ClubBot, ClubStaff, Guest, Payment, StaffRole
+from app.models import Club, ClubBot, ClubStaff, Guest, Payment, StaffRole, Subscription
 from tests.audit.conftest import OWNER, PLATFORM_TOKEN, TOKEN_A, TOKEN_B, club_with_bot, register
 from tests.audit.conftest import say
 from tests.botkit import BotClient
@@ -33,7 +35,8 @@ ENDPOINTS = [
     ("GET", "/api/platform/clubs/1/qr"), ("GET", "/api/platform/clubs/1/data"),
     ("GET", "/api/platform/clubs/1/poster"), ("POST", "/api/platform/clubs/1/poster/send"),
     ("POST", "/api/platform/clubs/1/reset-waits"), ("POST", "/api/platform/clubs/1/guests/1/reset-registration"),
-    ("POST", "/api/platform/clubs/1/wipe"),
+    ("POST", "/api/platform/clubs/1/wipe"), ("PUT", "/api/platform/clubs/1/name"),
+    ("POST", "/api/platform/clubs/1/undo-extend"), ("DELETE", "/api/platform/clubs/1"),
 ]
 
 
@@ -140,7 +143,6 @@ async def test_qr_png(session, telegram, client, platform_on):
 
 async def test_launch_steps_tick_themselves_and_disappear(session, telegram, client, platform_on):
     """«Готово к запуску»: галочки ставит сервер по данным заведения; всё сделано — блока нет."""
-    from datetime import UTC, datetime
 
     from app.models import PrizeCode
     from app.services import clubs
@@ -239,3 +241,72 @@ def test_webapp_url_has_version(monkeypatch):
     assert settings.platform_webapp_url.endswith(f"?platform=1&v={STARTED_AT}")
     monkeypatch.setattr(settings, "webapp_version", "")
     assert settings.webapp_url_for(5).endswith("?bot=5")
+
+
+async def test_rename_club(session, telegram, client, platform_on):
+    club, _ = await club_with_bot(session, "А", TOKEN_A)
+    r = await client.put(f"/api/platform/clubs/{club.id}/name", headers=p(), json={"name": "  Новый   барбер "})
+    assert r.status_code == 200 and r.json()["name"] == "Новый барбер"
+    assert "Новый барбер" in telegram.of(methods.SetMyDescription)[-1].description
+    assert (await client.put(f"/api/platform/clubs/{club.id}/name", headers=p(), json={"name": " x "})).status_code == 422
+
+
+async def test_undo_last_extend_restores_period_and_payment(session, telegram, client, platform_on):
+    club, _ = await club_with_bot(session, "А", TOKEN_A)
+    before = (await client.get(f"/api/platform/clubs/{club.id}/billing", headers=p())).json()
+    assert before["undo"] is None
+    sub = await session.get(Subscription, club.id)
+    old_end, old_status = sub.current_period_end, sub.status
+
+    r = await client.post(f"/api/platform/clubs/{club.id}/extend", headers=p(), json={"days": 365, "amount": "240000"})
+    assert r.json()["undo"]["payment"] is True and len(r.json()["payments"]) == 1
+
+    r = await client.post(f"/api/platform/clubs/{club.id}/undo-extend", headers=p())
+    assert r.status_code == 200 and r.json()["payments"] == [] and r.json()["undo"] is None
+    await session.refresh(sub)
+    assert sub.current_period_end == old_end and sub.status == old_status
+    # Второй раз отменять нечего
+    assert (await client.post(f"/api/platform/clubs/{club.id}/undo-extend", headers=p())).status_code == 409
+
+
+async def test_undo_only_within_a_week(session, telegram, client, platform_on):
+    club, _ = await club_with_bot(session, "А", TOKEN_A)
+    await client.post(f"/api/platform/clubs/{club.id}/extend", headers=p(), json={"days": 30})
+    sub = await session.get(Subscription, club.id)
+    sub.undo_at = datetime.now(UTC) - timedelta(days=8)
+    await session.flush()
+    assert (await client.get(f"/api/platform/clubs/{club.id}/billing", headers=p())).json()["undo"] is None
+    assert (await client.post(f"/api/platform/clubs/{club.id}/undo-extend", headers=p())).status_code == 409
+
+
+async def test_list_summary_counts_and_month_money(session, telegram, client, platform_on):
+    a, _ = await club_with_bot(session, "А", TOKEN_A)
+    b, _ = await club_with_bot(session, "Б", TOKEN_B)
+    await client.post(f"/api/platform/clubs/{a.id}/extend", headers=p(), json={"days": 30, "amount": "20000"})
+    session.add(Payment(club_id=b.id, amount=5000, paid_at=datetime.now(UTC) - timedelta(days=62)))  # прошлый месяц
+    (await session.get(Subscription, b.id)).trial_ends_at = datetime.now(UTC) - timedelta(days=2)
+    await session.flush()
+    s = (await client.get("/api/platform/clubs", headers=p())).json()["summary"]
+    assert s["paid"] == 1 and s["unpaid"] == 1 and s["off"] == 0 and s["month_total"] == "20000"
+
+
+async def test_delete_club_only_when_disabled(session, telegram, client, platform_on):
+    club, club_bot = await club_with_bot(session, "Заведение А", TOKEN_A)
+    other, _ = await club_with_bot(session, "Б", TOKEN_B)
+    await register(BotClient(client, telegram, club_bot), 555, "77010001285")
+    url = f"/api/platform/clubs/{club.id}"
+
+    assert (await client.request("DELETE", url, headers=p(), json={"confirm": "заведение а"})).status_code == 409
+    card = (await client.post(f"{url}/access", headers=p(), json={"enabled": False})).json()
+    assert card["can_delete"] is True
+    assert (await client.request("DELETE", url, headers=p(), json={"confirm": "другое"})).status_code == 422
+
+    r = await client.request("DELETE", url, headers=p(), json={"confirm": "Заведение А"})
+    assert r.status_code == 200 and r.json() == {"deleted": "Заведение А"}
+    assert telegram.of(methods.DeleteWebhook)
+    session.expunge_all()
+    assert await session.get(Club, club.id) is None
+    assert await session.scalar(select(Guest).where(Guest.club_id == club.id)) is None
+    assert await session.scalar(select(ClubBot).where(ClubBot.club_id == club.id)) is None
+    assert await session.get(Club, other.id) is not None
+    assert (await client.get(url, headers=p())).status_code == 404
