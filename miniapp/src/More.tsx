@@ -5,6 +5,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { ApiError, api, type Me, type Privacy, type VenueInfo } from "./api";
 import { Icon } from "./Icon";
 import { haptic, openExternal } from "./telegram";
+import { type ThemeChoice, setThemeChoice, themeChoice } from "./theme";
 
 /** onChanged(toGames) — обновить данные; после удаления — вернуться к регистрации на «Играх». */
 export function MoreTab({ me, onShowRules, onChanged }: {
@@ -32,6 +33,7 @@ export function MoreTab({ me, onShowRules, onChanged }: {
     <>
       <h2 className="page-title">Ещё</h2>
       {me.club.info && <VenueCard name={me.club.name} info={me.club.info} />}
+      {me.club.style === "minimal" && <ThemePicker />}
       <div className="list-group">
         <button className="list-row" onClick={onShowRules}>
           <Icon name="rules" size={20} />
@@ -194,5 +196,30 @@ function VenueCard({ name, info }: { name: string; info: VenueInfo }) {
         )}
       </div>
     </section>
+  );
+}
+
+const THEMES: { key: ThemeChoice; title: string }[] = [
+  { key: "auto", title: "Как в Telegram" },
+  { key: "dark", title: "Тёмная" },
+  { key: "light", title: "Светлая" },
+];
+
+/** Тема приложения (только у вида «Минимализм»): запоминается на этом телефоне. */
+function ThemePicker() {
+  const [choice, setChoice] = useState<ThemeChoice>(themeChoice);
+  return (
+    <>
+      <div className="list-caption">Тема</div>
+      <div className="segmented theme-picker">
+        {THEMES.map((t) => (
+          <button key={t.key} className={t.key === choice ? "active" : ""} onClick={() => {
+            haptic.impact("light");
+            setChoice(t.key);
+            setThemeChoice(t.key);
+          }}>{t.title}</button>
+        ))}
+      </div>
+    </>
   );
 }

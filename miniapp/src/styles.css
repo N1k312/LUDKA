@@ -2029,3 +2029,70 @@ button.admin-row {
   min-height: 0;
   height: auto;
 }
+
+/* --- Светлая тема «Минимализма» (2026-12-13): как светлый iOS. Тему выбирает гость в «Ещё»,
+   по умолчанию — как в Telegram. Игровой вид «Плитка» всегда тёмный. --- */
+[data-style="minimal"][data-theme="light"] {
+  --bg: #f2f2f7;
+  --bg2: #ffffff;
+  --bg3: #e5e5ea;
+  --line: #d1d1d6;
+  --text: #000000;
+  --hint: #6c6c70;
+  --r-legendary: #c9474d;
+  --r-rare: #3d6fc4;
+  --r-common: #2f9e63;
+  --r-empty: #8e8e93;
+  color-scheme: light;
+}
+
+[data-style="minimal"][data-theme="light"] .tabs {
+  border-top-color: #d1d1d6;
+  background: rgba(242, 242, 247, 0.92);
+}
+
+[data-style="minimal"][data-theme="light"] .tab {
+  color: #8e8e93;
+}
+
+[data-style="minimal"][data-theme="light"] .tab-active {
+  color: #000000;
+}
+
+[data-style="minimal"][data-theme="light"] .game-row-chevron {
+  color: #c4c4c7;
+}
+
+[data-style="minimal"][data-theme="light"] .visit-card {
+  border: 0.5px solid var(--line);
+}
+
+[data-style="minimal"][data-theme="light"] .wheel-pointer {
+  fill: #000000;
+  stroke: #ffffff;
+}
+
+[data-style="minimal"][data-theme="light"] .wheel-led {
+  fill: #8e8e93;
+}
+
+[data-style="minimal"][data-theme="light"] .status {
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
+}
+
+[data-style="minimal"][data-theme="light"] .switch:not(:checked) {
+  background: #e5e5ea;
+}
+
+[data-style="minimal"][data-theme="light"] .modal-backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+
+[data-style="minimal"][data-theme="light"] .sk {
+  background: #e5e5ea;
+}
+
+.theme-picker {
+  margin-bottom: 18px;
+}

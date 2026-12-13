@@ -27,7 +27,7 @@ import { GameArt, Icon, Picture, type IconName } from "./Icon";
 import { GAME_META, RARITY_LABEL, rarityOf } from "./rarity";
 import { setSoundEnabled, soundEnabled, unlock as unlockSound } from "./sound";
 import { goFullscreen, haptic, inTelegram, tg } from "./telegram";
-import { MINIMAL_ACCENT, applyBranding } from "./theme";
+import { applyBranding, minimalButton, onThemeChange } from "./theme";
 import { Wheel, type WheelHandle } from "./Wheel";
 import { AdminTab } from "./Admin";
 import { LoginForm, MoreTab } from "./More";
@@ -61,7 +61,9 @@ export function App() {
     load();
   }, [load]);
 
-  useEffect(() => applyBranding(me?.branding, me?.club.style), [me?.branding, me?.club.style]);
+  const [themeTick, setThemeTick] = useState(0);
+  useEffect(() => onThemeChange(() => setThemeTick((n) => n + 1)), []);
+  useEffect(() => applyBranding(me?.branding, me?.club.style), [me?.branding, me?.club.style, themeTick]);
 
   // Изменили оформление, игры или призы во вкладке «Админ» — тема и лобби обновляются сразу.
   // Вернулись в приложение (свернули и открыли) — тоже перечитываем: настройки мог поменять другой сотрудник.
@@ -365,9 +367,9 @@ function GameScreen({
   const now = useNow(nextAt ? 1000 : null);
   const b = me.branding;
   const custom = b.custom;
-  // Цвет кнопки Telegram (MainButton) — как у кнопок на странице: в «Минимализме» белая с чёрным текстом.
-  const accent = custom?.accent ?? (minimal ? MINIMAL_ACCENT : b.accent);
-  const accentText = custom?.accent_text ?? (minimal ? "#000000" : "#ffffff");
+  // Цвет кнопки Telegram (MainButton) — как у кнопок на странице: в «Минимализме» белая (в светлой теме — чёрная).
+  const accent = custom?.accent ?? (minimal ? minimalButton().accent : b.accent);
+  const accentText = custom?.accent_text ?? (minimal ? minimalButton().text : "#ffffff");
 
   useEffect(() => {
     api.prizesOf(game.type).then(setPrizes, () => setPrizes([]));

@@ -36,7 +36,7 @@ SaaS для заведений Казахстана и СНГ: у каждого
 
 ```
 backend/   FastAPI + aiogram: app/{bots,platform_bot,routes,services}, migrations/, tests/{,audit/}
-miniapp/   React + Vite + TS, тёмный интерфейс: лобби игр, колесо, стаканчики, кейс, «игра после визита» с QR гостя, призы, правила, регистрация, сканер (src/)
+miniapp/   React + Vite + TS, тёмный интерфейс (у «Минимализма» — и светлый): лобби игр, колесо, стаканчики, кейс, «игра после визита» с QR гостя, призы, правила, регистрация, сканер (src/)
 deploy/    Caddyfile, web.Dockerfile, compose.server.yml, backup.sh, connect-club.md
 docs/      документация для работы (см. таблицу выше)
 ```
