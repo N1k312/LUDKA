@@ -28,7 +28,7 @@ SaaS для заведений Казахстана и СНГ: у каждого
 | что должен уметь продукт | [requirments.md](requirments.md) |
 | путеводитель по всем файлам и рецепты правок для владельца | [docs/code-guide.md](docs/code-guide.md) — при добавлении или переименовании файла обнови его |
 | что сделано и что дальше | [plan.md](plan.md) |
-| подключения заведения (для людей) | [deploy/connect-club.md](deploy/connect-club.md), простое руководство для заведений — [docs/club-guide.md](docs/club-guide.md) |
+| подключения заведения (для людей) | [deploy/connect-club.md](deploy/connect-club.md), простое руководство для заведений — [docs/club-guide.md](docs/club-guide.md), памятка мастерам барбершопа — [docs/barber-guide.md](docs/barber-guide.md) |
 
 В подпапках `backend/`, `miniapp/`, `deploy/` есть свои `CLAUDE.md` с деталями — они подгружаются при работе там.
 

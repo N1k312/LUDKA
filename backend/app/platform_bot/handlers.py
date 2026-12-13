@@ -5,6 +5,7 @@
 Многошаговые действия (ввод названия, токена, суммы) — через состояния FSM.
 """
 
+import asyncio
 import io
 from datetime import UTC, datetime
 
@@ -49,7 +50,7 @@ from app.models import (
     SubscriptionStatus,
 )
 from app.services.wheel import GAME_ICONS, GAME_TITLES, GAMES
-from app.services import branding, clubs, stats, subscription
+from app.services import branding, clubs, poster, stats, subscription
 from app.services import prizes as prize_service
 from app.services.prizes import PrizeError, PrizeNotFound
 from app.services.business import (
@@ -956,6 +957,11 @@ async def qr(callback: CallbackQuery, callback_data: Nav, db: AsyncSession) -> N
         BufferedInputFile(buffer.getvalue(), filename=f"qr-{club_bot.username}.png"),
         caption=f"🔲 QR для кассы заведения «{html.quote(club.name)}»\n{link}\n\n"
                 "Файлом, чтобы не потерять качество при печати.",
+    )
+    pdf = await asyncio.to_thread(poster.render, club, link)
+    await callback.message.answer_document(
+        BufferedInputFile(pdf, filename=f"poster-{club_bot.username}.pdf"),
+        caption="Постер A4 для ресепшена: QR и как играть, на русском и казахском.",
     )
 
 

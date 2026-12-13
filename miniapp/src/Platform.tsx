@@ -366,7 +366,12 @@ function RulesPage({ card, onBack, onSaved }: { card: PlatformCard; onBack: () =
 
 function QrPage({ card, onBack }: { card: PlatformCard; onBack: () => void }) {
   const [url, setUrl] = useState<string | null>(null);
-  const { error, run } = useAction();
+  const [sent, setSent] = useState(false);
+  const { busy, error, run } = useAction();
+  const sendPoster = async () => {
+    const r = await run(() => api.platform.posterSend(card.id));
+    if (r) setSent(true);
+  };
   useEffect(() => {
     let made: string | null = null;
     if (card.bot) run(() => api.platform.qr(card.id)).then((b) => { if (b) { made = URL.createObjectURL(b); setUrl(made); } });
@@ -380,6 +385,10 @@ function QrPage({ card, onBack }: { card: PlatformCard; onBack: () => void }) {
           {url ? <img className="platform-qr" src={url} alt="QR для кассы" /> : <Loading />}
           {card.link && <div className="code admin-link">{card.link}</div>}
           {url && <a className="button" href={url} download={`qr-${card.bot}.png`}>Скачать для печати</a>}
+          <button className="button" disabled={busy || sent} onClick={sendPoster}>
+            {sent ? "Постер отправлен в чат пульта" : "Постер A4 — прислать в чат"}
+          </button>
+          <p className="muted admin-footer">Постер — PDF для печати: QR, как играть, на русском и казахском. Придёт файлом в этот бот.</p>
           <p className="muted admin-footer">Гость сканирует QR у кассы — открывается бот заведения. Если скачивание не сработало, нажмите на картинку и удерживайте.</p>
         </>
       )}

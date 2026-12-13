@@ -6,12 +6,14 @@
 с заголовком X-Club-Id (routes/staff_api.py). Логика — те же сервисы, что у бота-пульта.
 """
 
+import asyncio
 import io
 from datetime import UTC, datetime
 from typing import Annotated
 
 import segno
-from aiogram.exceptions import TelegramUnauthorizedError
+from aiogram.exceptions import TelegramAPIError, TelegramUnauthorizedError
+from aiogram.types import BufferedInputFile
 from aiogram.utils.token import TokenValidationError
 from aiogram.utils.web_app import WebAppUser
 from fastapi import APIRouter, Depends, Header
@@ -37,7 +39,8 @@ from app.platform_bot.handlers import (
 )
 from app.routes.miniapp import api_error
 from app.routes.platform_auth import platform_user
-from app.services import clubs, stats, subscription
+from app.platform_bot.setup import platform_bot
+from app.services import clubs, poster, stats, subscription
 from app.services.business import PROFILES, BusinessType, after_visit, business_type, profile_of
 from app.services.qr import start_link
 from app.services.staff import Person
@@ -275,6 +278,37 @@ async def rules(club_id: int, body: RulesRequest, user: Owner, db: Db) -> dict:
     club.rules_text = text
     await db.commit()
     return await card(db, club)
+
+
+async def poster_file(db: AsyncSession, club: Club) -> tuple[bytes, str]:
+    club_bot = await db.scalar(select(ClubBot).where(ClubBot.club_id == club.id))
+    if club_bot is None:
+        raise api_error(422, "no_bot", "Сначала подключите бота заведения")
+    pdf = await asyncio.to_thread(poster.render, club, start_link(club_bot.username))  # не держим сервер
+    return pdf, f"poster-{club_bot.username}.pdf"
+
+
+@router.get("/clubs/{club_id}/poster")
+async def poster_pdf(club_id: int, user: Owner, db: Db) -> Response:
+    """Постер A4 для ресепшена: QR, как играть, на русском и казахском."""
+    pdf, name = await poster_file(db, await get_club(db, club_id))
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{name}"'})
+
+
+@router.post("/clubs/{club_id}/poster/send")
+async def poster_send(club_id: int, user: Owner, db: Db) -> dict:
+    """Постер файлом в бот-пульт: из Mini App скачать файл получается не везде, а из чата — всегда."""
+    club = await get_club(db, club_id)
+    pdf, name = await poster_file(db, club)
+    bot = platform_bot()
+    if bot is None:
+        raise api_error(422, "no_platform_bot", "Бот платформы не настроен")
+    try:
+        await bot.send_document(user.id, BufferedInputFile(pdf, filename=name),
+                                caption=f"Постер для печати · {club.name}. A4, на русском и казахском.")
+    except TelegramAPIError:
+        raise api_error(502, "telegram", "Telegram не принял файл — попробуйте ещё раз") from None
+    return {"sent": True}
 
 
 @router.get("/clubs/{club_id}/qr")

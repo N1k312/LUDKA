@@ -153,8 +153,9 @@ async def test_full_club_onboarding_through_buttons(session, pbot):
 
     # 7. QR для кассы — файлом
     await pbot.send(nav("qr", club.id))
-    [doc] = pbot.telegram.of(methods.SendDocument)
+    doc, poster_doc = pbot.telegram.of(methods.SendDocument)
     assert f"t.me/{club_bot.username}?start=desk" in doc.caption
+    assert "Постер A4" in poster_doc.caption and poster_doc.document.filename.endswith(".pdf")
 
     # Карточка клуба без предупреждений
     await pbot.send(nav("club", club.id))

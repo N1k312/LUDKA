@@ -481,6 +481,7 @@ export const api = {
     access: (id: number, enabled: boolean) => request<PlatformCard>("POST", `/platform/clubs/${id}/access`, { enabled }),
     rules: (id: number, text: string) => request<PlatformCard>("PUT", `/platform/clubs/${id}/rules`, { text }),
     qr: (id: number) => request<Blob>("GET", `/platform/clubs/${id}/qr`),
+    posterSend: (id: number) => request<{ sent: boolean }>("POST", `/platform/clubs/${id}/poster/send`),
     data: (id: number) => request<PlatformData>("GET", `/platform/clubs/${id}/data`),
     resetWaits: (id: number) => request<{ reset: number }>("POST", `/platform/clubs/${id}/reset-waits`),
     resetGuest: (id: number, guestId: number) =>

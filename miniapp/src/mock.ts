@@ -281,6 +281,7 @@ function mockPlatform<T>(method: string, path: string, body: unknown): T {
     c.bot = c.bot ?? `${c.name.toLowerCase().replace(/[^a-z]/g, "") || "club"}_bot`;
     return pCard(c) as T;
   }
+  if (tail === "poster/send") return { sent: true } as T;
   if (tail === "billing") return pBilling(c) as T;
   if (tail === "extend") {
     if (b.amount) pPayments.unshift({ paid_at: new Date().toISOString(), amount: String(b.amount).replace(/\s/g, ""), currency: "KZT", comment: "через пульт в Mini App" });

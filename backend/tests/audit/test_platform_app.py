@@ -31,6 +31,7 @@ ENDPOINTS = [
     ("GET", "/api/platform/clubs/1/billing"), ("POST", "/api/platform/clubs/1/extend"),
     ("POST", "/api/platform/clubs/1/access"), ("PUT", "/api/platform/clubs/1/rules"),
     ("GET", "/api/platform/clubs/1/qr"), ("GET", "/api/platform/clubs/1/data"),
+    ("GET", "/api/platform/clubs/1/poster"), ("POST", "/api/platform/clubs/1/poster/send"),
     ("POST", "/api/platform/clubs/1/reset-waits"), ("POST", "/api/platform/clubs/1/guests/1/reset-registration"),
     ("POST", "/api/platform/clubs/1/wipe"),
 ]
@@ -133,6 +134,24 @@ async def test_qr_png(session, telegram, client, platform_on):
     assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content[:4] == b"\x89PNG"
     bare = (await client.post("/api/platform/clubs", headers=p(), json={"name": "Без бота", "kind": "club"})).json()
     assert (await client.get(f"/api/platform/clubs/{bare['id']}/qr", headers=p())).status_code == 422
+
+
+async def test_poster_pdf_and_send(session, telegram, client, platform_on):
+    club, club_bot = await club_with_bot(session, "Барбер <b>", TOKEN_A)
+    club.business_type = "barber"
+    await session.flush()
+    r = await client.get(f"/api/platform/clubs/{club.id}/poster", headers=p())
+    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf" and r.content[:5] == b"%PDF-"
+
+    r = await client.post(f"/api/platform/clubs/{club.id}/poster/send", headers=p())
+    assert r.status_code == 200 and r.json() == {"sent": True}
+    [doc] = telegram.of(methods.SendDocument)
+    assert doc.chat_id == OWNER and doc.document.filename == f"poster-{club_bot.username}.pdf"
+
+    bare = (await client.post("/api/platform/clubs", headers=p(), json={"name": "Без бота", "kind": "club"})).json()
+    assert (await client.get(f"/api/platform/clubs/{bare['id']}/poster", headers=p())).status_code == 422
+    assert (await client.post(f"/api/platform/clubs/{bare['id']}/poster/send", headers=p())).status_code == 422
+    assert (await client.get("/api/platform/clubs/999999/poster", headers=p())).status_code == 404
 
 
 async def test_data_reset_and_wipe(session, telegram, client, platform_on):
