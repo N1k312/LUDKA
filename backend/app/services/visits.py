@@ -106,7 +106,7 @@ async def grant(db: AsyncSession, club: Club, guest_id: int, staff_id: int) -> t
                PlayCredit.granted_at >= day_start_utc(club, now))
     )
     if today:
-        raise VisitError("Сегодня визит этого гостя уже отмечен. Следующий — завтра.")
+        raise VisitError("Сегодня этому гостю уже начислена попытка. Следующая — завтра.")
     credit = PlayCredit(club_id=club.id, guest_id=guest.id, granted_by=staff_id, granted_at=now,
                         expires_at=now + timedelta(days=CREDIT_TTL_DAYS))
     db.add(credit)

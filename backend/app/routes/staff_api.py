@@ -27,7 +27,7 @@ from app.routes.platform_auth import platform_user
 from app.services import branding, clubs, custom_branding, guest_list, images, invites, stats, venue, visits
 from app.services import prizes as prize_service
 from app.services.branding import BrandingError
-from app.services.business import STYLE_TITLES, after_visit, profile_of
+from app.services.business import STYLE_TITLES, after_visit, profile_of, visit_words
 from app.services.business import style as business_style
 from app.services.redemption import FAILED_WINDOW, Outcome, check_code, redeem_code
 from app.services.staff import (
@@ -139,7 +139,7 @@ async def guest_view(db: AsyncSession, club: Club, guest: Guest) -> dict:
         "card": card_json(club, card) if card else None,
         "kind": "guest",
         "guest": guest_json(guest),
-        "after_visit": after_visit(club),
+        "after_visit": after_visit(club), "visit_words": visit_labels(club),
         "credit": {"expires_at": credit.expires_at} if credit else None,
         "codes": [{"code": c.code, "title": c.title, "expires_at": c.expires_at} for c in codes[:VISIT_CODES_SHOWN]],
         "more_codes": max(0, len(codes) - VISIT_CODES_SHOWN),
@@ -167,6 +167,12 @@ def permissions(ctx: StaffContext) -> dict:
         "customize": can_customize_branding(ctx.role),
         "info": can_customize_branding(ctx.role),  # карточка заведения — суперадмин и владелец
     }
+
+
+def visit_labels(club: Club) -> dict:
+    """Слова для экранов сотрудника: «визит» в барбершопе, «покупка» в кофейне."""
+    v = visit_words(club)
+    return {"acc": v.acc, "gen": v.gen, "many": v.many, "marked": v.marked}
 
 
 def require(allowed: bool, message: str) -> None:
@@ -208,7 +214,7 @@ async def guest(guest_id: int, ctx: Staff, db: Db) -> dict:
 @router.post("/guests/{guest_id}/visit")
 async def visit(guest_id: int, ctx: Staff, db: Db) -> dict:
     if not after_visit(ctx.club):
-        raise api_error(422, "not_after_visit", "Попытки за визит есть только у барбершопов")
+        raise api_error(422, "not_after_visit", "Здесь игра по времени — отмечать визиты не нужно")
     await club_guest(db, ctx.club, guest_id)
     try:
         guest, credit = await visits.grant(db, ctx.club, guest_id, ctx.user.id)
@@ -241,7 +247,7 @@ async def today(ctx: Staff, db: Db) -> dict:
         data["visits"] = {
             "today": await visits.visits_today(db, club),
             "by_staff": [{"name": await display_name(db, club, t), "count": n} for t, n in by_staff],
-            "window_days": visits.RETURN_WINDOW_DAYS,
+            "window_days": visits.RETURN_WINDOW_DAYS, "label": visit_words(club).many,
             "total": total, "guests": guests, "returning": returning,
         }
     return data
@@ -301,7 +307,7 @@ async def games_state(db: AsyncSession, club: Club) -> dict:
     prizes = await clubs.active_prizes(db, club)
     return {
         "games": [{"type": g.value, "title": GAME_TITLES[g], "enabled": configs[g].enabled} for g in GAMES],
-        "after_visit": after_visit(club),
+        "after_visit": after_visit(club), "visit_words": visit_labels(club),
         "visit_days": visits.CREDIT_TTL_DAYS,
         "cooldown_seconds": club.cooldown_seconds,
         "cooldowns": [{"seconds": s, "title": t} for s, t in CLUB_COOLDOWNS],
@@ -349,7 +355,7 @@ async def toggle_game(game: str, body: GameToggle, ctx: Staff, db: Db) -> dict:
 async def set_cooldown(body: CooldownRequest, ctx: Staff, db: Db) -> dict:
     prizes_editor(ctx)
     if after_visit(ctx.club):
-        raise api_error(422, "not_used", "Здесь игра — после визита, лимита по дням нет")
+        raise api_error(422, "not_used", f"Здесь игра — после {visit_words(ctx.club).gen}, лимита по дням нет")
     if body.seconds not in {s for s, _ in CLUB_COOLDOWNS}:
         raise api_error(422, "bad_cooldown", "Такого лимита нет")
     await clubs.set_cooldown(db, ctx.club, body.seconds)

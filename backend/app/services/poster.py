@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from app.models import Club
 from app.services import branding
-from app.services.business import BusinessType, after_visit, business_type, profile_of
+from app.services.business import BusinessType, after_visit, business_type, profile_of, visit_words
 
 logger = logging.getLogger(__name__)
 
@@ -54,19 +54,20 @@ def texts(club: Club) -> tuple[PosterText, PosterText]:
     open_ru = f"Откройте бот {profile.genitive} и поделитесь номером телефона"
     open_kk = "Ботты ашып, телефон нөміріңізбен бөлісіңіз"
     if after_visit(club):
+        v = visit_words(club)
         ru = PosterText(
-            "После визита — игра с призом",
+            f"После {v.gen} — игра с призом",
             (scan_ru, open_ru,
-             "После визита мастер отметит вас — нажмите «Открыть приложение» и сыграйте",
+             f"После {v.gen} {v.marker} отметит вас — нажмите «Открыть приложение» и сыграйте",
              f"Выигрыш — промокод: покажите его {profile.staff}"),
-            "Участие бесплатное. Одна игра за визит. Правила акции — в боте.",
+            f"Участие бесплатное. Одна игра за {v.acc}. Правила акции — в боте.",
         )
         kk = PosterText(
-            "Келгеннен кейін — сыйлықты ойын",
+            f"{v.after_kk} — сыйлықты ойын",
             (scan_kk, open_kk,
-             "Келгеннен кейін шебер сізді белгілейді — «Открыть приложение» батырмасын басып, ойнаңыз",
+             f"{v.after_kk} {v.marker_kk} сізді белгілейді — «Открыть приложение» батырмасын басып, ойнаңыз",
              f"Ұтыс — промокод: оны {kk_staff} көрсетіңіз"),
-            "Қатысу тегін. Бір келуге — бір ойын. Акция ережелері — ботта.",
+            f"Қатысу тегін. {v.per_kk} — бір ойын. Акция ережелері — ботта.",
         )
     else:
         ru = PosterText(

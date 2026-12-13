@@ -104,7 +104,7 @@ async def test_credit_rules(session, telegram, client):
 
     await client.post("/api/play/wheel", headers=api(TOKEN_A, BOT_A, GUEST))
     await scan_and_grant(bot, guest)  # тот же день — нельзя
-    assert "Сегодня визит" in telegram.of(methods.AnswerCallbackQuery)[-1].text
+    assert "уже начислена попытка" in telegram.of(methods.AnswerCallbackQuery)[-1].text
     assert len(await credits(session, club)) == 1
 
 
@@ -175,7 +175,7 @@ async def test_computer_club_keeps_timer(session, telegram, client):
     me = (await client.get("/api/me", headers=api(TOKEN_A, BOT_A, GUEST))).json()
     assert me["visit"] is None
     [reply] = await bot.send(web_app_data_update(visits.guest_token(guest), user_id=ADMIN))
-    assert "только у барбершопов" in reply.text
+    assert "игра по времени" in reply.text
     await bot.send(callback_update(f"{VISIT_OK}{guest.id}", user_id=ADMIN))
     assert await credits(session, club) == []
     assert (await client.post("/api/play/wheel", headers=api(TOKEN_A, BOT_A, GUEST))).status_code == 200
@@ -315,5 +315,5 @@ async def test_today_shows_visits_by_staff_and_returning_guests(session, telegra
 
     [today] = await bot.send(message_update(TODAY_BUTTON, user_id=ADMIN))
     assert "Отмечено визитов: 2" in today.text
-    assert "Визиты по мастерам:" in today.text and "— 2" in today.text
+    assert "Кто отмечал:" in today.text and "— 2" in today.text
     assert "визитов 3, гостей 2, из них пришли снова 1 (50%)" in today.text

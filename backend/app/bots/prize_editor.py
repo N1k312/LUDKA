@@ -41,7 +41,7 @@ from app.models import Club, GameType, PrizeOption
 from app.platform_bot.setup import platform_bot
 from app.services import clubs
 from app.services import visits
-from app.services.business import after_visit, profile_of
+from app.services.business import after_visit, profile_of, visit_words
 from app.services import prizes as prize_service
 from app.services.branding import BrandingError
 from app.services.prizes import PrizeError, PrizeNotFound
@@ -479,7 +479,7 @@ async def games_view(db: AsyncSession, club: Club) -> tuple[str, InlineKeyboardM
     rows.append([button(f"🎁 Призы ({count})", LIST)])
     if after_visit(club):
         lines += ["", f"🎁 Призов: {count} — общие для всех игр",
-                  "💈 Игра — после визита: отсканируйте QR гостя кнопкой «📷 Сканировать QR», "
+                  f"{profile_of(club).icon} Игра — после {visit_words(club).gen}: отсканируйте QR гостя кнопкой «📷 Сканировать QR», "
                   f"и у него появится одна попытка (действует {visits.CREDIT_TTL_DAYS} дней).",
                   "", "Игру можно включить, когда есть хотя бы один приз с промокодом."]
         return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)

@@ -5,7 +5,7 @@
 
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
-  ApiError, api, type AdminPrize, type BrandingState, type GamesState, type GuestList, type GuestView,
+  ApiError, VISIT_LABELS, api, type AdminPrize, type BrandingState, type GamesState, type GuestList, type GuestView,
   type StaffState, type VenueForm,
 } from "./api";
 import { GuestCard } from "./Admin";
@@ -261,7 +261,7 @@ export function GamesPage({ onBack, back }: { onBack: () => void; back?: string 
           <div className="list-caption">Как часто играть</div>
           {state.after_visit ? (
             <p className="muted">
-              Одна игра — после визита: отсканируйте QR гостя на кассе, попытка действует {state.visit_days} дней.
+              Одна игра — после {(state.visit_words ?? VISIT_LABELS).gen}: отсканируйте QR гостя на кассе, попытка действует {state.visit_days} дней.
             </p>
           ) : (
             <div className="segmented">

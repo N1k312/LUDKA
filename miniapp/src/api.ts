@@ -49,12 +49,32 @@ export interface Words {
   genitive: string;
   dative: string;
   staff: string;
+  /** За что начисляется попытка: «визит» (барбершоп) или «покупка» (кофейня). Нет у сервера старой версии. */
+  visit?: string;
+  visit_gen?: string;
+  visit_acc?: string;
+  visits?: string;
+  after_each?: string;
+  marker?: string;
 }
+
+/** Слова экранов сотрудника: «Попытка за визит», «после покупки». */
+export interface VisitLabels {
+  acc: string;
+  gen: string;
+  many: string;
+  marked: string;
+}
+
+export const VISIT_LABELS: VisitLabels = { acc: "визит", gen: "визита", many: "визитов", marked: "Визит отмечен" };
 
 export const CLUB_WORDS: Words = { type: "club", genitive: "клуба", dative: "клубу", staff: "администратору" };
 
-export function wordsOf(words?: Words): Words {
-  return words ?? CLUB_WORDS;
+const VISIT_WORDS = { visit: "визит", visit_gen: "визита", visit_acc: "визит", visits: "визитов",
+  after_each: "после каждого визита", marker: "мастер" };
+
+export function wordsOf(words?: Words): Required<Words> {
+  return { ...CLUB_WORDS, ...VISIT_WORDS, ...words } as Required<Words>;
 }
 
 /** Игра после визита (барбершоп). null/нет — игра по таймеру. */
@@ -125,6 +145,7 @@ export interface GuestView {
   kind: "guest";
   guest: AdminGuest;
   after_visit: boolean;
+  visit_words?: VisitLabels;
   credit: { expires_at: string } | null;
   codes: { code: string; title: string; expires_at: string }[];
   more_codes: number;
@@ -217,6 +238,7 @@ export interface AdminPrize {
 export interface GamesState {
   games: { type: GameType; title: string; enabled: boolean }[];
   after_visit: boolean;
+  visit_words?: VisitLabels;
   visit_days: number;
   cooldown_seconds: number;
   cooldowns: { seconds: number; title: string }[];
@@ -276,6 +298,8 @@ export interface Today {
     today: number;
     by_staff: { name: string; count: number }[];
     window_days: number;
+    /** «визитов» или «покупок». */
+    label?: string;
     total: number;
     guests: number;
     returning: number;
@@ -424,7 +448,7 @@ export interface PlatformCard {
   games: string[];
   prizes: number;
   limit: string;
-  period: { plays: number; redeemed: number; visits: number };
+  period: { plays: number; redeemed: number; visits: number; visits_label?: string };
   owner: string | null;
   admins: number;
   rules: string | null;

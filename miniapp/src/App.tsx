@@ -241,7 +241,7 @@ function Lobby({
     const [title, sub] = me.visit?.has_credit
       ? ["У вас 1 попытка", me.visit.expires_at ? `до ${formatDate(me.visit.expires_at, me.club.timezone)}` : ""]
       : locked
-        ? ["Игра откроется после визита", `Покажите свой QR ${w.staff}`]
+        ? [`Игра откроется после ${w.visit_gen}`, `Покажите свой QR ${w.staff}`]
         : allWait
           ? ["Следующая игра", `через ${formatWaitShort(Math.min(...waits))}`]
           : ["Попытка ждёт вас", games.length > 1 ? "Выберите игру — попытка одна на все" : "Сыграйте и выиграйте приз"];
@@ -276,9 +276,9 @@ function Lobby({
         <h2>Привет, {me.guest.first_name}!</h2>
         <p className="muted">
           {me.visit?.has_credit && me.visit.expires_at
-            ? `У вас есть попытка за визит — до ${formatDate(me.visit.expires_at, me.club.timezone)}. Выбирайте игру.`
+            ? `У вас есть попытка за ${wordsOf(me.club.words).visit_acc} — до ${formatDate(me.visit.expires_at, me.club.timezone)}. Выбирайте игру.`
             : locked
-              ? `Каждый визит — новая попытка выиграть приз ${wordsOf(me.club.words).genitive}.`
+              ? `${capitalize(wordsOf(me.club.words).after_each)} — новая попытка выиграть приз ${wordsOf(me.club.words).genitive}.`
               : games.length > 1
               ? "Выбирайте любую игру — попытка одна на все."
               : `Играйте и выигрывайте призы ${wordsOf(me.club.words).genitive}.`}
@@ -302,7 +302,7 @@ function Lobby({
                 <span className="game-sub">{meta.sub}</span>
               </span>
               {locked ? (
-                <span className="pill pill-wait">После визита</span>
+                <span className="pill pill-wait">После {wordsOf(me.club.words).visit_gen}</span>
               ) : wait > 0 ? (
                 <span className="pill pill-wait"><Icon name="clock" size={13} /> {formatWaitShort(wait)}</span>
               ) : (
@@ -330,7 +330,7 @@ function VisitCard({ me, qr }: { me: Me; qr: string }) {
   const w = wordsOf(me.club.words);
   return (
     <section className="visit-card">
-      <div className="visit-title">Игра откроется после визита</div>
+      <div className="visit-title">Игра откроется после {w.visit_gen}</div>
       <p className="visit-text">Покажите этот QR {w.staff} — вам начислят попытку, и можно будет сыграть. По нему же выдают выигранные призы.</p>
       <QrImage value={qr} size={200} />
     </section>
@@ -733,7 +733,7 @@ function PrizesTab({ me, showQr }: { me: Me; showQr: boolean }) {
       {qr && prizes.some((p) => p.status === "active") && (
         <section className="visit-card">
           <div className="visit-title">Ваш QR</div>
-          <p className="visit-text">Покажите его {wordsOf(me.club.words).staff} — выдадут приз и отметят визит.</p>
+          <p className="visit-text">Покажите его {wordsOf(me.club.words).staff} — выдадут приз и отметят {wordsOf(me.club.words).visit_acc}.</p>
           <QrImage value={qr} size={180} />
         </section>
       )}
@@ -752,7 +752,7 @@ function QrTab({ me }: { me: Me }) {
         <section className="visit-card">
           <QrImage value={qr} size={220} />
           <div className="visit-title">Покажите {wordsOf(me.club.words).staff}</div>
-          <p className="visit-text">После визита откроется игра. По этому же QR выдают призы.</p>
+          <p className="visit-text">После {wordsOf(me.club.words).visit_gen} откроется игра. По этому же QR выдают призы.</p>
         </section>
       ) : (
         <Notice icon="lock" title="QR появится после регистрации" />
@@ -838,4 +838,8 @@ function useNow(intervalMs: number | null): number {
     return () => clearInterval(id);
   }, [intervalMs]);
   return now;
+}
+
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }

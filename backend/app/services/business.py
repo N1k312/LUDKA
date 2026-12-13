@@ -19,6 +19,29 @@ DAY = 24 * 3600
 
 
 @dataclass(frozen=True)
+class VisitWords:
+    """За что начисляется попытка: «визит» в барбершопе, «покупка» в кофейне."""
+    nom: str  # «визит»
+    gen: str  # «после визита»
+    acc: str  # «отметить визит», «попытка за визит»
+    many: str  # «отмечено визитов: 3»
+    after_each: str  # «после каждого визита»
+    marker: str  # кто отмечает: «мастер», «бариста»
+    marker_kk: str  # он же по-казахски — для постера
+    after_kk: str  # «после визита» по-казахски
+    per_kk: str  # «за визит» по-казахски: «Бір келуге — бір ойын»
+    marked: str  # «Визит отмечен», «Покупка отмечена»
+
+
+VISIT = VisitWords("визит", "визита", "визит", "визитов", "после каждого визита", "мастер",
+                   "шебер", "Келгеннен кейін", "Бір келуге",
+                   "Визит отмечен")
+PURCHASE = VisitWords("покупка", "покупки", "покупку", "покупок", "после каждой покупки", "бариста",
+                      "бариста", "Сатып алғаннан кейін", "Бір сатып алуға",
+                      "Покупка отмечена")
+
+
+@dataclass(frozen=True)
 class Profile:
     title: str  # «Компьютерный клуб» — в пульте
     icon: str
@@ -31,9 +54,11 @@ class Profile:
     starter_prizes: tuple[tuple[str, str, int, bool], ...]  # (эмодзи, название, шанс, пустой)
     palette: str
     cooldown_seconds: int
-    # True — играть можно только после визита: сотрудник начисляет попытку (services/visits.py),
-    # лимит по времени не действует. False — игра по таймеру (cooldown_seconds).
+    # True — играть можно только после визита (барбершоп) или покупки (кофейня): сотрудник начисляет
+    # попытку (services/visits.py), лимит по времени не действует. False — игра по таймеру (cooldown_seconds).
     after_visit: bool = False
+    # Слова «после визита» — у кофейни «после покупки» (решение владельца 2026-12-13: механика та же).
+    visit: VisitWords | None = None
     # False — оформление меняют только суперадмин и владелец платформы, обычным админам
     # (мастерам барбершопа) кнопки «🎨 Оформление» нет.
     admins_edit_branding: bool = True
@@ -76,7 +101,7 @@ PROFILES: dict[BusinessType, Profile] = {
             ("🎁", "Любой напиток бесплатно", 3, False),
             ("😔", "Повезёт в следующий раз", 30, True),
         ),
-        palette="sunset", cooldown_seconds=7 * DAY, style="minimal",
+        palette="sunset", cooldown_seconds=7 * DAY, style="minimal", after_visit=True, visit=PURCHASE,
     ),
     BusinessType.BARBER: Profile(
         title="Барбершоп", icon="💈",
@@ -92,7 +117,7 @@ PROFILES: dict[BusinessType, Profile] = {
             ("🏆", "Стрижка бесплатно", 3, False),
             ("😔", "Повезёт в следующий раз", 35, True),
         ),
-        palette="gold", cooldown_seconds=30 * DAY, after_visit=True, admins_edit_branding=False,
+        palette="gold", cooldown_seconds=30 * DAY, after_visit=True, visit=VISIT, admins_edit_branding=False,
         style="minimal",
     ),
 }
@@ -113,7 +138,7 @@ def profile_of(club) -> Profile:
 
 
 def after_visit(club) -> bool:
-    """Игра только после визита (барбершоп)."""
+    """Игра только после визита (барбершоп) или покупки (кофейня)."""
     return profile_of(club).after_visit
 
 
@@ -133,8 +158,16 @@ def style(club) -> str:
     return chosen if profile.style_choice and chosen in STYLES else profile.style
 
 
+def visit_words(club) -> VisitWords:
+    """«Визит» или «покупка». Для игры по таймеру — «визит» (слова там не показываются)."""
+    return profile_of(club).visit or VISIT
+
+
 def words(club) -> dict[str, str]:
-    """Слова для Mini App: гость видит «Игры кофейни», «бариста»."""
+    """Слова для Mini App: гость видит «Игры кофейни», «бариста», «после покупки»."""
     p = profile_of(club)
+    v = visit_words(club)
     return {"type": business_type(club.business_type).value, "genitive": p.genitive,
-            "dative": p.dative, "staff": p.staff}
+            "dative": p.dative, "staff": p.staff,
+            "visit": v.nom, "visit_gen": v.gen, "visit_acc": v.acc, "visits": v.many,
+            "after_each": v.after_each, "marker": v.marker}

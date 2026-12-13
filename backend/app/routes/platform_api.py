@@ -41,7 +41,7 @@ from app.routes.miniapp import api_error
 from app.routes.platform_auth import platform_user
 from app.platform_bot.setup import platform_bot
 from app.services import clubs, launch, poster, stats, subscription
-from app.services.business import PROFILES, BusinessType, after_visit, business_type, profile_of
+from app.services.business import PROFILES, BusinessType, after_visit, business_type, profile_of, visit_words
 from app.services.qr import start_link
 from app.services.staff import Person
 from app.services.wheel import GAME_TITLES, GAMES
@@ -147,8 +147,9 @@ async def card(db: AsyncSession, club: Club) -> dict:
         "disabled": disabled,
         "games": [GAME_TITLES[g] for g in GAMES if configs[g].enabled],
         "prizes": len(prizes),
-        "limit": "после визита" if after_visit(club) else f"раз в {human_seconds(club.cooldown_seconds)}",
-        "period": {"plays": period.plays, "redeemed": period.redeemed, "visits": period.visits},
+        "limit": f"после {visit_words(club).gen}" if after_visit(club) else f"раз в {human_seconds(club.cooldown_seconds)}",
+        "period": {"plays": period.plays, "redeemed": period.redeemed, "visits": period.visits,
+                   "visits_label": visit_words(club).many},
         "owner": Person(s["owner"].telegram_id, s["owner"].first_name, s["owner"].username).title() if s["owner"] else None,
         "admins": len(s["admins"]),
         "rules": club.rules_text,

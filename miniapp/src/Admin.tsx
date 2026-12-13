@@ -4,7 +4,7 @@
 // Права и всё решение — на сервере (/api/admin/*); здесь только экран.
 
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { ApiError, api, type AdminCan, type AdminGuest, type CodeCheck, type GuestView, type Me, type ScanResult, type Today } from "./api";
+import { ApiError, VISIT_LABELS, api, type AdminCan, type AdminGuest, type CodeCheck, type GuestView, type Me, type ScanResult, type Today } from "./api";
 import { BrandingPage, GamesPage, GuestsPage, StaffPage, VenuePage, setPreview } from "./AdminPanel";
 import { formatDate } from "./format";
 import { Icon, type IconName } from "./Icon";
@@ -202,17 +202,18 @@ function CodeCard({ r, tz, busy, onRedeem }: { r: CodeCheck; tz: string; busy: b
 export function GuestCard({ v, tz, busy, onVisit, onRedeem }: {
   v: GuestView; tz: string; busy: boolean; onVisit: () => void; onRedeem: (code: string) => void;
 }) {
+  const vw = v.visit_words ?? VISIT_LABELS;
   return (
     <section className="admin-card">
       <div className="admin-status">{who(v.guest)}</div>
       {v.guest.club_login && <dl className="admin-facts"><Login g={v.guest} /></dl>}
       {v.after_visit && (
         v.credit ? (
-          <p className="muted">Попытка за визит: есть, до {formatDate(v.credit.expires_at, tz)}</p>
+          <p className="muted">Попытка за {vw.acc}: есть, до {formatDate(v.credit.expires_at, tz)}</p>
         ) : (
           <>
-            <p className="muted">Попытка за визит: нет</p>
-            <button className="button" disabled={busy} onClick={onVisit}>Отметить визит</button>
+            <p className="muted">Попытка за {vw.acc}: нет</p>
+            <button className="button" disabled={busy} onClick={onVisit}>Отметить {vw.acc}</button>
           </>
         )
       )}
@@ -247,7 +248,7 @@ export function TodayCard({ today, onRefresh }: { today: Today | null; onRefresh
       ) : (
         <>
           <div className="stat-grid">
-            {today.visits && <Stat label="Визитов" value={today.visits.today} />}
+            {today.visits && <Stat label={capitalize(today.visits.label ?? "визитов")} value={today.visits.today} />}
             <Stat label="Игр" value={today.plays} />
             <Stat label="Выдано призов" value={today.codes_issued} />
             <Stat label="Погашено" value={today.redeemed} />
@@ -257,12 +258,12 @@ export function TodayCard({ today, onRefresh }: { today: Today | null; onRefresh
             <p className="muted">{today.by_game.map((g) => `${g.title} ${g.count}`).join(" · ")}</p>
           )}
           {today.visits && today.visits.by_staff.length > 0 && (
-            <People title="Визиты по мастерам" rows={today.visits.by_staff} />
+            <People title="Кто отмечал" rows={today.visits.by_staff} />
           )}
           {today.redeemed_by.length > 0 && <People title="Кто гасил" rows={today.redeemed_by} />}
           {today.visits && today.visits.guests > 0 && (
             <p className="muted">
-              За {today.visits.window_days} дней: визитов {today.visits.total}, гостей {today.visits.guests}, пришли снова{" "}
+              За {today.visits.window_days} дней: {today.visits.label ?? "визитов"} {today.visits.total}, гостей {today.visits.guests}, пришли снова{" "}
               {today.visits.returning} ({Math.round((100 * today.visits.returning) / today.visits.guests)}%)
             </p>
           )}
@@ -291,4 +292,8 @@ function People({ title, rows }: { title: string; rows: { name: string; count: n
       ))}
     </div>
   );
+}
+
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }

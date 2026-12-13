@@ -9,12 +9,12 @@ from aiogram import methods
 from sqlalchemy import select
 
 from app.bots.admin import GAMES_BUTTON, GUESTS_BUTTON, PICK_ADMIN, STAFF_BUTTON, TODAY_BUTTON
-from app.models import Club, ClubStaff, StaffRole
+from app.models import Club, ClubStaff, Guest, StaffRole
 from app.platform_bot.handlers import KINDS
 from app.bots.branding_editor import MENU as BR_MENU
 from app.bots.branding_editor import STYLE as BR_STYLE
 from app.bots.branding_editor import STYLES as BR_STYLES
-from app.services import branding, business, clubs
+from app.services import branding, business, clubs, visits
 from app.services.business import PROFILES, STYLES, BusinessType, business_type, words
 from app.services.prizes import PrizeError, parse_new_prize
 from tests.audit.conftest import BOT_A, TOKEN_A, api, club_with_bot, nav, register, say
@@ -90,6 +90,11 @@ async def test_coffee_guest_sees_coffee_words(session, telegram, client):
     assert "бот кофейни" in first and "кофе, десерты" in first and "клуб" not in first
 
     await register(bot, GUEST, "77010001285")
+    # Кофейня — игра после покупки: без отметки играть нельзя
+    blocked = await client.post("/api/play/wheel", headers=api(TOKEN_A, BOT_A, GUEST))
+    assert blocked.status_code == 409 and "после покупки" in blocked.json()["detail"]["message"]
+    guest = await session.scalar(select(Guest).where(Guest.club_id == club.id))
+    await visits.grant(session, club, guest.id, staff_id=1)
     telegram.calls.clear()
     await client.post("/api/play/wheel", headers=api(TOKEN_A, BOT_A, GUEST))
     prize_text = telegram.of(methods.SendMessage)[-1].text
@@ -97,7 +102,10 @@ async def test_coffee_guest_sees_coffee_words(session, telegram, client):
 
     me = (await client.get("/api/me", headers=api(TOKEN_A, BOT_A, GUEST))).json()
     assert me["club"]["words"] == {"type": "coffee", "genitive": "кофейни", "dative": "кофейне",
-                                   "staff": "бариста"}
+                                   "staff": "бариста", "visit": "покупка", "visit_gen": "покупки",
+                                   "visit_acc": "покупку", "visits": "покупок",
+                                   "after_each": "после каждой покупки", "marker": "бариста"}
+    assert me["visit"]["required"] is True
     assert me["club"]["style"] == "minimal"  # кофейня — строгий вид, как барбершоп
     rules = (await client.get("/api/rules", headers=api(TOKEN_A, BOT_A, GUEST))).json()
     assert rules["words"]["genitive"] == "кофейни"

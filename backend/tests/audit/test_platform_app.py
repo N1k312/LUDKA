@@ -155,7 +155,7 @@ async def test_launch_steps_tick_themselves_and_disappear(session, telegram, cli
     card = (await client.get(f"/api/platform/clubs/{club.id}", headers=p())).json()
     assert state(card) == {"bot": True, "prizes": False, "owner": False, "rules": False, "play": False, "redeem": False}
     hints = {s["key"]: s["hint"] for s in card["launch"]}
-    assert "мастера отметить визит" in hints["play"] and "мастеру или администратору" in hints["redeem"]
+    assert "отметить визит" in hints["play"] and "мастеру или администратору" in hints["redeem"]
     assert not any("Суперадмин" in w or "пустого" in w for w in card["warnings"])  # теперь это шаги, не предупреждения
 
     session.add(ClubStaff(club_id=club.id, telegram_id=5003, role=StaffRole.OWNER, first_name="Супер"))

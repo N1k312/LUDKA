@@ -54,7 +54,7 @@ from app.services import branding, clubs, poster, stats, subscription
 from app.services import prizes as prize_service
 from app.services.prizes import PrizeError, PrizeNotFound
 from app.services.business import (
-    PROFILES, STYLE_TITLES, STYLES, BusinessType, after_visit, business_type, profile_of,
+    PROFILES, STYLE_TITLES, STYLES, BusinessType, after_visit, business_type, profile_of, visit_words,
 )
 from app.services.business import style as style_of
 from app.services.qr import start_link
@@ -189,7 +189,7 @@ async def card(db: AsyncSession, club: Club) -> tuple[str, InlineKeyboardMarkup]
     total = sum(p.weight for p in prizes)
     configs = await clubs.game_configs(db, club)
     on = [GAME_TITLES[g] for g in GAMES if configs[g].enabled]
-    when = "после визита" if after_visit(club) else f"раз в {human_seconds(club.cooldown_seconds)}"
+    when = f"после {visit_words(club).gen}" if after_visit(club) else f"раз в {human_seconds(club.cooldown_seconds)}"
     game_lines = [f"🎮 {', '.join(on) or 'игры выключены'} · призов {len(prizes)} · {when}"]
     if total == 0:
         warnings.append("⚠️ Нет призов — игры не работают")
@@ -198,7 +198,7 @@ async def card(db: AsyncSession, club: Club) -> tuple[str, InlineKeyboardMarkup]
     if owner is None:
         warnings.append("ℹ️ Суперадмин не назначен — «⚙️ Ещё» → «👑 Суперадмин»")
     period = await stats.period(db, club)
-    visits = f"визитов {period.visits} · " if after_visit(club) else ""
+    visits = f"{visit_words(club).many} {period.visits} · " if after_visit(club) else ""
     bot_name = "@" + s["bot"].username if s["bot"] else "бот не подключён"
     lines = [
         f"{profile_of(club).icon} <b>{html.quote(club.name)}</b>",
@@ -981,7 +981,7 @@ async def games_view(db: AsyncSession, club: Club) -> tuple[str, InlineKeyboardM
                          "game_on", club.id, k)])
     rows.append([btn(f"🎁 Призы ({count})", "prizes", club.id)])
     if after_visit(club):
-        lines += ["", f"🎁 Призов: {count} — общие для всех игр", "💈 Игра — после визита: попытку начисляет сотрудник по QR гостя."]
+        lines += ["", f"🎁 Призов: {count} — общие для всех игр", f"{profile_of(club).icon} Игра — после {visit_words(club).gen}: попытку начисляет сотрудник по QR гостя."]
     else:
         lines += ["", f"🎁 Призов: {count} — общие для всех игр",
                   f"⏱ Лимит: одна игра раз в {human_seconds(club.cooldown_seconds)}",

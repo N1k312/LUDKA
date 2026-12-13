@@ -35,7 +35,7 @@ from app.config import get_settings
 from app.models import Club, ClubStaff, ClubStatus, RedemptionResult, StaffRole
 from app.bots.handlers import play_keyboard
 from app.services import guest_list, stats, visits
-from app.services.business import after_visit, club_login, profile_of
+from app.services.business import after_visit, club_login, profile_of, visit_words
 from app.services.guests import is_registered
 from app.services.redemption import FAILED_WINDOW, Outcome, check_code, normalize_code, redeem_code
 from app.services.wheel import GAME_ICONS
@@ -310,7 +310,7 @@ def card_text(club: Club, c: guest_list.GuestCard) -> str:
         f"Правила приняты: {local_datetime(g.consent_at, club) if g.consent_at else '—'}",
         "",
         f"Игр: {c.row.spins}" + (f" · последняя: {local_datetime(c.row.last_play, club)}" if c.row.last_play else ""),
-        (f"Попытка за визит: {'есть, до ' + local_datetime(c.credit.expires_at, club) if c.credit else 'нет'}"
+        (f"Попытка за {visit_words(club).acc}: {'есть, до ' + local_datetime(c.credit.expires_at, club) if c.credit else 'нет'}"
          if after_visit(club) else f"Можно играть: {next_play}"),
         f"Призы: активных {c.row.active_codes} · получено {c.redeemed} · истекло {c.expired}",
     ]
@@ -359,7 +359,7 @@ async def guest_card(callback: CallbackQuery, club: Club, db: AsyncSession) -> N
         return
     rows = [[InlineKeyboardButton(text="⬅️ К списку", callback_data=f"{GUESTS_PAGE}{page_number}")]]
     if after_visit(club) and is_registered(c.row.guest) and c.credit is None:
-        rows.insert(0, [InlineKeyboardButton(text="💈 Отметить визит", callback_data=f"{VISIT_OK}{guest_id}")])
+        rows.insert(0, [InlineKeyboardButton(text=mark_label(club), callback_data=f"{VISIT_OK}{guest_id}")])
     await edit_or_answer(callback, card_text(club, c), InlineKeyboardMarkup(inline_keyboard=rows))
 
 
@@ -400,17 +400,22 @@ def guest_label(guest) -> str:
     return f"{name} ({guest_list.masked_phone(guest)})"
 
 
+def mark_label(club: Club) -> str:
+    """«💈 Отметить визит» в барбершопе, «☕ Отметить покупку» в кофейне."""
+    return f"{profile_of(club).icon} Отметить {visit_words(club).acc}"
+
+
 async def guest_scan_view(db: AsyncSession, club: Club, guest, note: str = "") -> tuple[str, InlineKeyboardMarkup]:
-    """Один экран по QR гостя: отметить визит и погасить его призы — без второго QR."""
+    """Один экран по QR гостя: отметить визит (покупку) и погасить его призы — без второго QR."""
     credit = await visits.active_credit(db, guest)
     codes = await visits.active_codes(db, guest)
+    per = f"Попытка за {visit_words(club).acc}"
     lines = [note, ""] if note else []
-    lines.append(f"💈 <b>{guest_label(guest)}</b>")
-    lines.append(f"Попытка за визит: есть, до {local_datetime(credit.expires_at, club)}" if credit
-                 else "Попытка за визит: нет")
+    lines.append(f"{profile_of(club).icon} <b>{guest_label(guest)}</b>")
+    lines.append(f"{per}: есть, до {local_datetime(credit.expires_at, club)}" if credit else f"{per}: нет")
     rows = []
     if credit is None:
-        rows.append([InlineKeyboardButton(text="💈 Отметить визит", callback_data=f"{VISIT_OK}{guest.id}")])
+        rows.append([InlineKeyboardButton(text=mark_label(club), callback_data=f"{VISIT_OK}{guest.id}")])
     if codes:
         lines += ["", "🎁 Призы к погашению:"]
         for code in codes[:VISIT_CODES_SHOWN]:
@@ -427,12 +432,12 @@ async def guest_scan_view(db: AsyncSession, club: Club, guest, note: str = "") -
 async def ask_visit(message: Message, club: Club, db: AsyncSession, token: str) -> None:
     """Отсканирован личный QR гостя — экран гостя: визит и его призы."""
     if not after_visit(club):
-        await message.answer("Это QR гостя, а не промокод. Попытки за визит есть только у барбершопов.")
+        await message.answer("Это QR гостя, а не промокод. Здесь игра по времени — отмечать визиты не нужно.")
         return
     guest_id = visits.guest_id_from_token(club, token)
     guest = await visits.find_guest(db, club, guest_id) if guest_id else None
     if guest is None:  # чужой клуб, подделка или удалённый гость — одинаковый ответ
-        await message.answer("❌ QR гостя не распознан. Попросите гостя открыть приложение в боте этого барбершопа.")
+        await message.answer("❌ QR гостя не распознан. Попросите гостя открыть приложение в боте этого заведения.")
         return
     text, markup = await guest_scan_view(db, club, guest)
     await message.answer(text, reply_markup=markup)
@@ -474,7 +479,7 @@ async def visit_cancel(callback: CallbackQuery) -> None:
 async def visit_grant(callback: CallbackQuery, club: Club, db: AsyncSession) -> None:
     raw = callback.data.removeprefix(VISIT_OK)
     if not after_visit(club) or not raw.isdigit():
-        await callback.answer("Попытки за визит есть только у барбершопов", show_alert=True)
+        await callback.answer("Здесь игра по времени — отмечать визиты не нужно", show_alert=True)
         return
     try:
         guest, credit = await visits.grant(db, club, int(raw), callback.from_user.id)
@@ -483,7 +488,7 @@ async def visit_grant(callback: CallbackQuery, club: Club, db: AsyncSession) -> 
         return
     # Сначала сохраняем попытку, потом говорим с Telegram: сбой ответа её не отменит.
     await db.commit()
-    text, markup = await guest_scan_view(db, club, guest, "✅ Визит отмечен. Гостю отправлено сообщение.")
+    text, markup = await guest_scan_view(db, club, guest, f"✅ {visit_words(club).marked}. Гостю отправлено сообщение.")
     with suppress(TelegramAPIError):
         await callback.message.edit_text(text, reply_markup=markup)
     with suppress(TelegramAPIError):
@@ -496,7 +501,7 @@ async def notify_guest_credit(bot: Bot, guest, club: Club, credit) -> None:
     try:
         await bot.send_message(
             guest.telegram_id,
-            f"Спасибо за визит в {html.quote(club.name)}!\n\n"
+            f"Спасибо за {visit_words(club).acc} в {html.quote(club.name)}!\n\n"
             f"Вам доступна игра — нажмите «Открыть приложение». Попытка действует до "
             f"{local_datetime(credit.expires_at, club)}.",
             reply_markup=play_keyboard(bot.id),
@@ -550,15 +555,16 @@ async def today_summary(message: Message, club: Club, db: AsyncSession) -> None:
         f"🙋 Новых гостей: {s.new_guests}",
     ]
     if after_visit(club):
-        lines.insert(2, f"💈 Отмечено визитов: {await visits.visits_today(db, club)}")
+        v = visit_words(club)
+        lines.insert(2, f"{profile_of(club).icon} Отмечено {v.many}: {await visits.visits_today(db, club)}")
         by_staff = await visits.visits_by_staff(db, club, stats.day_start_utc(club))
         if by_staff:
-            lines += ["", "Визиты по мастерам:"]
+            lines += ["", "Кто отмечал:"]
             for telegram_id, n in by_staff:
                 lines.append(f"• {html.quote(await display_name(db, club, telegram_id))} — {n}")
         total, guests, returning = await visits.return_stats(db, club)
         if guests:
-            lines += ["", f"За {visits.RETURN_WINDOW_DAYS} дней: визитов {total}, гостей {guests}, "
+            lines += ["", f"За {visits.RETURN_WINDOW_DAYS} дней: {v.many} {total}, гостей {guests}, "
                           f"из них пришли снова {returning} ({round(100 * returning / guests)}%)"]
     if s.redeemed_by:
         lines += ["", "Кто гасил:"]

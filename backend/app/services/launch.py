@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Club, Play, PrizeCode
 from app.services import clubs
-from app.services.business import after_visit, profile_of
+from app.services.business import after_visit, profile_of, visit_words
 
 
 @dataclass(frozen=True)
@@ -35,7 +35,8 @@ async def steps(db: AsyncSession, club: Club, summary: dict | None = None) -> li
     played = await any_of(Play)
     redeemed = await any_of(PrizeCode, PrizeCode.redeemed_at.is_not(None))
     staff = profile_of(club).staff
-    play_hint = ("Отсканируйте постер как гость, попросите мастера отметить визит и сыграйте"
+    v = visit_words(club)
+    play_hint = (f"Отсканируйте постер как гость, попросите отметить {v.acc} и сыграйте"
                  if after_visit(club) else "Отсканируйте QR для кассы как гость и сыграйте")
     return [
         Step("bot", "Бот подключён", s["bot"] is not None, "Токен из @BotFather", "bot"),

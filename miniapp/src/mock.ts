@@ -30,14 +30,16 @@ const PALETTES: Record<string, Omit<Branding, "palette" | "code_prefix" | "logo_
 const brandKey = params.get("brand") ?? "";
 // &kind=coffee|barber — слова типа заведения («Игры кофейни») и вид «Минимализм».
 const MOCK_WORDS: Record<string, Words> = {
-  coffee: { type: "coffee", genitive: "кофейни", dative: "кофейне", staff: "бариста" },
+  coffee: { type: "coffee", genitive: "кофейни", dative: "кофейне", staff: "бариста", visit: "покупка",
+    visit_gen: "покупки", visit_acc: "покупку", visits: "покупок", after_each: "после каждой покупки", marker: "бариста" },
   barber: { type: "barber", genitive: "барбершопа", dative: "барбершопу", staff: "мастеру или администратору" },
 };
 const mockWords: Words | undefined = MOCK_WORDS[params.get("kind") ?? ""];
 // Вид — по типу заведения, как на сервере; &style=minimal|tiles — принудительно.
 const mockStyle: Style = (params.get("style") as Style | null) ?? (mockWords ? "minimal" : "tiles");
-// Барбершоп — игра после визита; &visit=credit — попытка уже начислена.
-const mockVisit = params.get("kind") === "barber"
+// Барбершоп — игра после визита, кофейня — после покупки; &visit=credit — попытка уже начислена.
+const afterVisit = ["barber", "coffee"].includes(params.get("kind") ?? "");
+const mockVisit = afterVisit
   ? { required: true, has_credit: params.get("visit") === "credit",
       expires_at: new Date(Date.now() + 14 * 86400e3).toISOString(), qr: "VISIT-1-0123456789abcdef" }
   : null;
@@ -241,12 +243,12 @@ function pCard(c: (typeof pClubs)[number]) {
     { key: "redeem", title: "Промокод погашен на кассе", done: !!c.bot && !!c.owner, hint: "Покажите выигранный промокод администратору — пусть погасит", section: null },
   ];
   return {
-    id: c.id, name: c.name, kind: c.kind, kind_title: kindTitle, after_visit: c.kind === "barber", timezone: "Asia/Almaty",
+    id: c.id, name: c.name, kind: c.kind, kind_title: kindTitle, after_visit: c.kind !== "club", timezone: "Asia/Almaty",
     bot: c.bot, link: c.bot ? `https://t.me/${c.bot}?start=desk` : null,
     subscription: c.disabled ? "доступ отключён" : c.mark === "unpaid" ? "не оплачено (5 дн.)" : c.mark === "soon" ? "пробный до 14.12.2026" : "оплачено до 12.01.2027",
     mark: c.disabled ? "off" : c.mark, disabled: c.disabled, games: ["Колесо", "Кейс"], prizes: 6,
-    limit: c.kind === "barber" ? "после визита" : "раз в 7 дн.",
-    period: { plays: 128, redeemed: 41, visits: c.kind === "barber" ? 37 : 0 },
+    limit: c.kind === "barber" ? "после визита" : c.kind === "coffee" ? "после покупки" : "раз в 7 дн.",
+    period: { plays: 128, redeemed: 41, visits: c.kind === "club" ? 0 : 37, visits_label: c.kind === "coffee" ? "покупок" : "визитов" },
     owner: c.owner, admins: 2, rules: c.rules, rules_max: 3500, warnings,
     launch: steps.every((x) => x.done) ? null : steps,
   };
@@ -331,7 +333,7 @@ function guestView(): GuestView {
       expired: 1, games_on: true, next_play: iso(Date.now() + 2 * DAY),
       recent: [{ code: "GG-9QW2TR", title: "1 час игры", status: redeemed ? "redeemed" : "active", created_at: iso(Date.now() - DAY) },
                { code: "GG-K7M2PA", title: "Напиток", status: "expired", created_at: iso(Date.now() - 20 * DAY) }] },
-    kind: "guest", guest: adminGuest, after_visit: params.get("kind") === "barber",
+    kind: "guest", guest: adminGuest, after_visit: afterVisit, visit_words: mockLabels(),
     credit: credit ? { expires_at: iso(Date.now() + 14 * DAY) } : null,
     codes: redeemed ? [] : [{ code: "GG-9QW2TR", title: "1 час игры", expires_at: iso(Date.now() + 2 * DAY) }],
     more_codes: 0,
@@ -353,7 +355,7 @@ const barber = params.get("kind") === "barber";
 let games: GamesState = {
   games: [{ type: "wheel", title: "Колесо", enabled: true }, { type: "cups", title: "Стаканчики", enabled: true },
           { type: "case", title: "Кейс", enabled: false }],
-  after_visit: barber, visit_days: 14, cooldown_seconds: 7 * 86400,
+  after_visit: afterVisit, visit_words: mockLabels(), visit_days: 14, cooldown_seconds: 7 * 86400,
   cooldowns: [{ seconds: 86400, title: "1 день" }, { seconds: 3 * 86400, title: "3 дня" },
               { seconds: 7 * 86400, title: "7 дней" }, { seconds: 30 * 86400, title: "30 дней" }],
   prizes: [], warnings: [], max_prizes: 12, max_ttl_days: 365, example: "🎮 1 час игры",
@@ -556,4 +558,10 @@ function venuePublic() {
     booking_url: venue.booking || null, map_url: venue.map || null, instagram: venue.instagram || null,
     instagram_url: venue.instagram ? `https://instagram.com/${venue.instagram}` : null, photo_url: venue.photo_url,
   };
+}
+
+function mockLabels() {
+  return params.get("kind") === "coffee"
+    ? { acc: "покупку", gen: "покупки", many: "покупок", marked: "Покупка отмечена" }
+    : { acc: "визит", gen: "визита", many: "визитов", marked: "Визит отмечен" };
 }

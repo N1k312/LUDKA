@@ -30,7 +30,7 @@ from app.models import (
     Subscription,
 )
 from app.services import branding, subscription, visits
-from app.services.business import after_visit
+from app.services.business import after_visit, profile_of, visit_words
 from app.services.codes import new_unique_code
 from app.services.guests import can_play, is_registered, wait_key
 
@@ -161,7 +161,8 @@ async def play(
         # Барбершоп: вместо лимита по времени — попытка за визит.
         credit = await visits.take(db, guest, now)
         if credit is None:
-            raise SpinError("visit_required", "Игра откроется после визита: покажите свой QR мастеру")
+            v = visit_words(club)
+            raise SpinError("visit_required", f"Игра откроется после {v.gen}: покажите свой QR {profile_of(club).staff}")
     else:
         wait_until = await next_spin_at(db, guest, club)
         if wait_until is not None:

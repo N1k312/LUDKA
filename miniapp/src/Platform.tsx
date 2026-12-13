@@ -191,7 +191,7 @@ function ClubScreen({ id, kinds, onBack }: { id: number; kinds: Kinds; onBack: (
         <div className="admin-status">{card.subscription}</div>
         <dl className="admin-facts">
           <dt>Игры</dt><dd>{card.games.join(", ") || "выключены"} · призов {card.prizes} · {card.limit}</dd>
-          <dt>За 30 дней</dt><dd>{card.after_visit ? `визитов ${card.period.visits} · ` : ""}игр {card.period.plays} · выдано {card.period.redeemed}</dd>
+          <dt>За 30 дней</dt><dd>{card.after_visit ? `${card.period.visits_label ?? "визитов"} ${card.period.visits} · ` : ""}игр {card.period.plays} · выдано {card.period.redeemed}</dd>
           <dt>Суперадмин</dt><dd>{card.owner ?? "не назначен"} · админов {card.admins}</dd>
         </dl>
       </section>
