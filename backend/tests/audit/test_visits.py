@@ -76,7 +76,7 @@ async def test_full_visit_flow(session, telegram, client):
     assert "…1285" in ask.text and ask.reply_markup.inline_keyboard[0][0].text == "💈 Отметить визит"
     assert "Визит отмечен" in bot.edited()[-1].text
     note = next(m for m in sent if m.chat_id == GUEST)
-    assert "Спасибо за визит" in note.text and note.reply_markup.inline_keyboard[0][0].text == "Играть"
+    assert "Спасибо за визит" in note.text and note.reply_markup.inline_keyboard[0][0].text == "Открыть приложение"
     [credit] = await credits(session, club)
     assert credit.granted_by == ADMIN and credit.used_at is None
 

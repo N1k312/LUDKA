@@ -230,8 +230,14 @@ function pCard(c: (typeof pClubs)[number]) {
   const warnings = [
     ...(c.disabled ? ["Доступ отключён: гости не могут играть. Данные и бот сохранены."] : []),
     ...(c.mark === "unpaid" && !c.disabled ? ["Не оплачено. Игры работают, пока вы не отключите доступ."] : []),
-    ...(c.bot ? [] : ["Бот не подключён"]),
-    ...(c.owner ? [] : ["Суперадмин не назначен — «Сотрудники» → «Пригласить суперадмина»"]),
+  ];
+  const steps = [
+    { key: "bot", title: "Бот подключён", done: !!c.bot, hint: "Токен из @BotFather", section: "bot" },
+    { key: "prizes", title: "Призы и игры настроены", done: true, hint: "", section: "games" },
+    { key: "owner", title: "Суперадмин назначен", done: !!c.owner, hint: "Пригласите владельца или управляющего заведения", section: "staff" },
+    { key: "rules", title: "Правила акции написаны", done: !!c.rules, hint: "Лимит, цвета редкости, сроки", section: "rules" },
+    { key: "play", title: "Пробная игра", done: !!c.bot && !!c.owner, hint: "Отсканируйте QR для кассы как гость и сыграйте", section: "qr" },
+    { key: "redeem", title: "Промокод погашен на кассе", done: !!c.bot && !!c.owner, hint: "Покажите выигранный промокод администратору — пусть погасит", section: null },
   ];
   return {
     id: c.id, name: c.name, kind: c.kind, kind_title: kindTitle, after_visit: c.kind === "barber", timezone: "Asia/Almaty",
@@ -241,6 +247,7 @@ function pCard(c: (typeof pClubs)[number]) {
     limit: c.kind === "barber" ? "после визита" : "раз в 7 дн.",
     period: { plays: 128, redeemed: 41, visits: c.kind === "barber" ? 37 : 0 },
     owner: c.owner, admins: 2, rules: c.rules, rules_max: 3500, warnings,
+    launch: steps.every((x) => x.done) ? null : steps,
   };
 }
 function pFind(path: string) {

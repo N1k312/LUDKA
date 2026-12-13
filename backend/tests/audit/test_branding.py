@@ -189,7 +189,7 @@ async def test_welcome_buttons_and_rules_callback(session, telegram, client):
     [rules] = await bot.send(callback_update(RULES_CALLBACK, user_id=GUEST))
 
     labels = [b.text for row in welcome.reply_markup.inline_keyboard for b in row]
-    assert labels == ["Играть", "Мои призы", "Правила"]
+    assert labels == ["Открыть приложение", "Мои призы", "Правила"]
     assert "Старый текст" not in welcome.text and "бесплатные игры клуба" in welcome.text
     b = (await client.get("/api/me", headers=api(TOKEN_A, BOT_A, GUEST))).json()["branding"]
     assert (b["hub_label"], b["texts"], b["customized"]) == ("", {"win": None, "lose": None}, False)

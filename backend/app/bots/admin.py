@@ -195,7 +195,7 @@ async def notify_guest_redeemed(bot: Bot, outcome: Outcome, club: Club) -> None:
         await bot.send_message(
             outcome.guest.telegram_id,
             f"Приз получен: {html.bold(html.quote(outcome.prize.title))}\n\n"  # гостю — без эмодзи
-            f"Спасибо, что играете в {html.quote(club.name)}! Новые игры ждут вас в боте — кнопка «Играть».",
+            f"Спасибо, что играете в {html.quote(club.name)}! Новые игры ждут вас в боте — кнопка «Открыть приложение».",
         )
     except Exception:  # гость мог заблокировать бота — погашение от этого не отменяется
         pass
@@ -432,7 +432,7 @@ async def ask_visit(message: Message, club: Club, db: AsyncSession, token: str) 
     guest_id = visits.guest_id_from_token(club, token)
     guest = await visits.find_guest(db, club, guest_id) if guest_id else None
     if guest is None:  # чужой клуб, подделка или удалённый гость — одинаковый ответ
-        await message.answer("❌ QR гостя не распознан. Попросите гостя открыть «Играть» в боте этого барбершопа.")
+        await message.answer("❌ QR гостя не распознан. Попросите гостя открыть приложение в боте этого барбершопа.")
         return
     text, markup = await guest_scan_view(db, club, guest)
     await message.answer(text, reply_markup=markup)
@@ -497,7 +497,7 @@ async def notify_guest_credit(bot: Bot, guest, club: Club, credit) -> None:
         await bot.send_message(
             guest.telegram_id,
             f"Спасибо за визит в {html.quote(club.name)}!\n\n"
-            f"Вам доступна игра — нажмите «Играть». Попытка действует до "
+            f"Вам доступна игра — нажмите «Открыть приложение». Попытка действует до "
             f"{local_datetime(credit.expires_at, club)}.",
             reply_markup=play_keyboard(bot.id),
         )
@@ -634,7 +634,7 @@ async def greet_new_staff(bot: Bot, club: Club, telegram_id: int, title: str) ->
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
                 InlineKeyboardButton(text="Открыть приложение", web_app=WebAppInfo(url=url))]]),
         )
-    except Exception:  # человек ещё не писал боту — откроет приложение кнопкой «Играть»
+    except Exception:  # человек ещё не писал боту — откроет приложение кнопкой «Открыть приложение»
         pass
 
 

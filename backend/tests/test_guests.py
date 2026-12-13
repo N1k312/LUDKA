@@ -1,4 +1,4 @@
-"""Регистрация гостя через бота: /start → свой номер → согласие → «Играть»."""
+"""Регистрация гостя через бота: /start → свой номер → согласие → «Открыть приложение»."""
 
 from pathlib import Path
 
@@ -114,7 +114,7 @@ async def test_own_contact_registers_in_one_step(session, bot_a):
     done, welcome = await bot_a.send(message_update("nikita_77"))
     assert "nikita_77" in done.text and (await get_guest(session, bot_a.club_bot.club_id)).club_login == "nikita_77"
     assert "Добро пожаловать" in welcome.text
-    assert welcome.reply_markup.inline_keyboard[0][0].text == "Играть"
+    assert welcome.reply_markup.inline_keyboard[0][0].text == "Открыть приложение"
 
 
 async def test_phone_without_consent_still_asks_consent(session, bot_a):

@@ -528,7 +528,7 @@ async def bot_token(message: Message, db: AsyncSession, state: FSMContext) -> No
         await message.answer(f"⛔ {html.quote(str(e))}")
         return
     await state.clear()
-    await message.answer(f"✅ Бот @{club_bot.username} подключён: вебхук, кнопка «Играть», "
+    await message.answer(f"✅ Бот @{club_bot.username} подключён: вебхук, кнопка «Открыть приложение», "
                          "описание и команды настроены. Токен сохранён в зашифрованном виде.")
     await show_card(message, db, club)
 

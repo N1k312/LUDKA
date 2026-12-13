@@ -195,6 +195,7 @@ function ClubScreen({ id, kinds, onBack }: { id: number; kinds: Kinds; onBack: (
         </dl>
       </section>
       {card.warnings.map((w) => <p key={w} className="admin-warning">{w}</p>)}
+      {card.launch && <LaunchSteps steps={card.launch} onOpen={(s) => setSection(s as Section)} />}
 
       <div className="list-caption">Заведение</div>
       <div className="list-group">
@@ -218,6 +219,33 @@ function ClubScreen({ id, kinds, onBack }: { id: number; kinds: Kinds; onBack: (
         {card.disabled ? "Вернуть доступ" : "Отключить доступ"}
       </button>
     </Page>
+  );
+}
+
+/** «Готово к запуску»: галочки ставит сервер; нажатие на несделанный шаг открывает его раздел. */
+function LaunchSteps({ steps, onOpen }: { steps: NonNullable<PlatformCard["launch"]>; onOpen: (section: string) => void }) {
+  const done = steps.filter((s) => s.done).length;
+  return (
+    <>
+      <div className="list-caption">Готово к запуску: {done} из {steps.length}</div>
+      <div className="list-group launch-steps">
+        {steps.map((s) => {
+          const body = (
+            <>
+              <span className={`launch-mark ${s.done ? "is-done" : ""}`}>{s.done ? <Icon name="check" size={14} /> : null}</span>
+              <span className="admin-row-main">
+                <span>{s.title}</span>
+                {!s.done && <span className="muted admin-row-sub">{s.hint}</span>}
+              </span>
+              {!s.done && s.section && <Icon name="chevron" size={18} className="game-row-chevron" />}
+            </>
+          );
+          return !s.done && s.section
+            ? <button key={s.key} className="list-row" onClick={() => onOpen(s.section!)}>{body}</button>
+            : <div key={s.key} className={`list-row ${s.done ? "launch-done" : ""}`}>{body}</div>;
+        })}
+      </div>
+    </>
   );
 }
 
@@ -315,7 +343,7 @@ function BotPage({ card, onBack, onSaved }: { card: PlatformCard; onBack: () => 
           {card.bot ? "Обновить токен" : "Подключить"}
         </button>
       </form>
-      <p className="muted admin-footer">Токен хранится только в зашифрованном виде. Вебхук, кнопка «Играть», описание и команды настроятся сами.</p>
+      <p className="muted admin-footer">Токен хранится только в зашифрованном виде. Вебхук, кнопка «Открыть приложение», описание и команды настроятся сами.</p>
     </Page>
   );
 }

@@ -2,7 +2,7 @@
 
 Регистрация гостя перед первой игрой — один шаг (решение владельца 2026-12-05):
   /start → «Поделиться номером» (только свой контакт; в том же сообщении сказано, что это
-  согласие с правилами и на обработку данных) → «Играть».
+  согласие с правилами и на обработку данных) → «Открыть приложение».
 Гостю с номером, но без согласия (зарегистрировался раньше), по-прежнему показываются
 правила и «Принимаю».
 Регистрацию можно пройти и прямо в Mini App (согласие через API, номер — requestContact):
@@ -29,6 +29,7 @@ from aiogram.types import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.bots.setup import OPEN_APP
 from app.config import get_settings
 from app.models import Club, Guest, StaffRole
 from app.services import invites
@@ -59,13 +60,13 @@ router.message.filter(F.chat.type == "private")
 
 
 def play_keyboard(bot_id: int) -> InlineKeyboardMarkup:
-    """«Играть» — Mini App на экране игр, «Мои призы» — сразу на вкладке призов, «Правила» — в чат.
+    """«Открыть приложение» — Mini App на экране игр, «Мои призы» — сразу на вкладке призов, «Правила» — в чат.
 
     Гостю — без эмодзи в кнопках и текстах: выглядит естественнее (решение владельца 2026-11-25).
     """
     url = get_settings().webapp_url_for(bot_id)
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Играть", web_app=WebAppInfo(url=url))],
+        [InlineKeyboardButton(text=OPEN_APP, web_app=WebAppInfo(url=url))],
         [InlineKeyboardButton(text="Мои призы", web_app=WebAppInfo(url=f"{url}&tab=prizes")),
          InlineKeyboardButton(text="Правила", callback_data=RULES_CALLBACK)],
     ])
@@ -332,7 +333,7 @@ async def fallback(message: Message, club: Club, db: AsyncSession) -> None:
         await message.answer(welcome_text(club), reply_markup=play_keyboard(message.bot.id))
         return
     if is_registered(guest) and not needs_login(club, guest):
-        await message.answer(f"Нажмите «Играть», чтобы открыть игры {profile_of(club).genitive}.",
+        await message.answer(f"Нажмите «{OPEN_APP}» — там игры {profile_of(club).genitive}.",
                              reply_markup=play_keyboard(message.bot.id))
     else:
         await continue_registration(message, club, guest)

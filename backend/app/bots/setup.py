@@ -16,8 +16,12 @@ from app.services.business import profile_of
 
 ALLOWED_UPDATES = ["message", "callback_query"]
 
+# Кнопка Mini App у поля ввода и в сообщениях бота заведения (решение владельца 2026-12-13: вместо «Играть» —
+# в приложении не только игры, но и призы, правила, касса для сотрудников).
+OPEN_APP = "Открыть приложение"
+
 # Меню команд в боте заведения спрятано (решение владельца 2026-12-12): всё делается в Mini App
-# (кнопка «Играть»). Команды /rules, /privacy, /forget, /admin работают, если их набрать, — запасной путь.
+# (кнопка «Открыть приложение»). Команды /rules, /privacy, /forget, /admin работают, если их набрать, — запасной путь.
 
 
 class BotSetupError(Exception):
@@ -53,7 +57,7 @@ async def configure_bot(bot: Bot, club_bot: ClubBot, club: Club, staff_ids: Iter
     )
     await bot.set_chat_menu_button(
         menu_button=MenuButtonWebApp(
-            text="Играть", web_app=WebAppInfo(url=settings.webapp_url_for(club_bot.bot_id))
+            text=OPEN_APP, web_app=WebAppInfo(url=settings.webapp_url_for(club_bot.bot_id))
         )
     )
     await bot.delete_my_commands()

@@ -403,6 +403,8 @@ export interface PlatformCard {
   rules: string | null;
   rules_max: number;
   warnings: string[];
+  /** «Готово к запуску»: шаги, пока не все сделаны; null — всё готово. */
+  launch: { key: string; title: string; done: boolean; hint: string; section: string | null }[] | null;
 }
 
 export interface PlatformBilling {

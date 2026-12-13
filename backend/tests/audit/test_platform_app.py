@@ -77,7 +77,8 @@ async def test_club_list_and_create(session, telegram, client, platform_on):
     await club_with_bot(session, "Готовый", TOKEN_A)
     created = (await client.post("/api/platform/clubs", headers=p(), json={"name": "  Кофе Тайм ", "kind": "coffee"})).json()
     assert created["name"] == "Кофе Тайм" and created["kind"] == "coffee" and created["prizes"] > 0
-    assert "Бот не подключён" in created["warnings"]
+    steps = {s["key"]: s for s in created["launch"]}
+    assert steps["bot"]["done"] is False and steps["bot"]["section"] == "bot" and not created["warnings"]
     data = (await client.get("/api/platform/clubs", headers=p())).json()
     assert data["items"][0]["name"] == "Кофе Тайм" and "бот не подключён" in data["items"][0]["problems"]
     assert data["attention"] == 1
@@ -134,6 +135,44 @@ async def test_qr_png(session, telegram, client, platform_on):
     assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content[:4] == b"\x89PNG"
     bare = (await client.post("/api/platform/clubs", headers=p(), json={"name": "Без бота", "kind": "club"})).json()
     assert (await client.get(f"/api/platform/clubs/{bare['id']}/qr", headers=p())).status_code == 422
+
+
+async def test_launch_steps_tick_themselves_and_disappear(session, telegram, client, platform_on):
+    """«Готово к запуску»: галочки ставит сервер по данным заведения; всё сделано — блока нет."""
+    from datetime import UTC, datetime
+
+    from app.models import PrizeCode
+    from app.services import clubs
+    from tests.audit.conftest import BOT_A, api
+
+    club, _ = await club_with_bot(session, "Барбер", TOKEN_A, rules=None)
+    club.business_type = "barber"
+    await session.flush()
+
+    def state(card) -> dict:
+        return {s["key"]: s["done"] for s in card["launch"]}
+
+    card = (await client.get(f"/api/platform/clubs/{club.id}", headers=p())).json()
+    assert state(card) == {"bot": True, "prizes": False, "owner": False, "rules": False, "play": False, "redeem": False}
+    hints = {s["key"]: s["hint"] for s in card["launch"]}
+    assert "мастера отметить визит" in hints["play"] and "мастеру или администратору" in hints["redeem"]
+    assert not any("Суперадмин" in w or "пустого" in w for w in card["warnings"])  # теперь это шаги, не предупреждения
+
+    session.add(ClubStaff(club_id=club.id, telegram_id=5003, role=StaffRole.OWNER, first_name="Супер"))
+    club.rules_text = "Правила"
+    club.business_type = "club"  # играть без визита — проще для теста
+    session.add(Guest(club_id=club.id, telegram_id=555, phone="+77010000000",
+                      consent_at=datetime.now(UTC), club_login="player"))
+    await session.flush()
+    play = (await client.post("/api/play/wheel", headers=api(TOKEN_A, BOT_A, 555))).json()  # приз один — выпадет он
+    await clubs.add_prize(session, club, "", 3, "", True)
+    card = (await client.get(f"/api/platform/clubs/{club.id}", headers=p())).json()
+    assert state(card) == {"bot": True, "prizes": True, "owner": True, "rules": True, "play": True, "redeem": False}
+
+    code = await session.get(PrizeCode, play["code"]["code"])
+    code.redeemed_at = datetime.now(UTC)
+    await session.flush()
+    assert (await client.get(f"/api/platform/clubs/{club.id}", headers=p())).json()["launch"] is None
 
 
 async def test_poster_pdf_and_send(session, telegram, client, platform_on):

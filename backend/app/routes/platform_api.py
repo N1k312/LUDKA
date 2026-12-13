@@ -40,7 +40,7 @@ from app.platform_bot.handlers import (
 from app.routes.miniapp import api_error
 from app.routes.platform_auth import platform_user
 from app.platform_bot.setup import platform_bot
-from app.services import clubs, poster, stats, subscription
+from app.services import clubs, launch, poster, stats, subscription
 from app.services.business import PROFILES, BusinessType, after_visit, business_type, profile_of
 from app.services.qr import start_link
 from app.services.staff import Person
@@ -134,14 +134,10 @@ async def card(db: AsyncSession, club: Club) -> dict:
         warnings.append("Доступ отключён: гости не могут играть. Данные и бот сохранены.")
     elif sub and subscription.compute_status(sub, datetime.now(UTC)).value == "past_due":
         warnings.append("Не оплачено. Игры работают, пока вы не отключите доступ.")
-    if club_bot is None:
-        warnings.append("Бот не подключён")
     if not sum(p.weight for p in prizes):
         warnings.append("Нет призов — игры не работают")
-    elif not any(p.is_empty for p in prizes):
-        warnings.append("Нет пустого приза: каждая игра даёт приз")
-    if s["owner"] is None:
-        warnings.append("Суперадмин не назначен — «Сотрудники» → «Пригласить суперадмина»")
+    # Бот, суперадмин, пустой приз — шаги «Готово к запуску», не предупреждения.
+    steps = await launch.steps(db, club, s)
     return {
         "id": club.id, "name": club.name, "kind": business_type(club.business_type).value,
         "kind_title": profile_of(club).title, "after_visit": after_visit(club), "timezone": club.timezone,
@@ -158,6 +154,9 @@ async def card(db: AsyncSession, club: Club) -> dict:
         "rules": club.rules_text,
         "rules_max": RULES_MAX_LENGTH,
         "warnings": warnings,
+        # Пока не всё сделано — список шагов, потом null (блок в карточке пропадает).
+        "launch": None if all(x.done for x in steps) else [
+            {"key": x.key, "title": x.title, "done": x.done, "hint": x.hint, "section": x.section} for x in steps],
     }
 
 
