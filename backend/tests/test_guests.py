@@ -195,6 +195,15 @@ async def test_rules_command(bot_a):
     [reply] = await bot_a.send(message_update("/rules"))
 
     assert "Крутить можно раз в неделю." in reply.text
+    [[button]] = reply.reply_markup.inline_keyboard
+    assert button.text == "Открыть приложение" and button.web_app is not None
+
+
+async def test_privacy_command_opens_more_tab(bot_a):
+    [reply] = await bot_a.send(message_update("/privacy"))
+
+    [[button]] = reply.reply_markup.inline_keyboard
+    assert button.text == "Открыть приложение" and button.web_app.url.endswith("&tab=more")
 
 
 async def test_same_person_registers_separately_in_two_clubs(session, bot_a, bot_b):

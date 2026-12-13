@@ -180,7 +180,7 @@ async def test_spin_requires_registration(session, client, club_a, auth_a):
     assert response.json()["detail"]["code"] == "registration_required"
 
 
-async def test_spin_creates_play_code_and_sends_message(session, client, telegram, club_a, auth_a):
+async def test_spin_creates_play_code_without_message(session, client, telegram, club_a, auth_a):
     guest = await make_guest(session, club_a)
     telegram.calls.clear()
 
@@ -196,27 +196,7 @@ async def test_spin_creates_play_code_and_sends_message(session, client, telegra
     assert saved.club_id == club_a.id and saved.guest_id == guest.id
     assert saved.expires_at - saved.created_at == timedelta(days=14)
 
-    [message] = telegram.of(methods.SendMessage)
-    assert message.chat_id == USER_ID and code in message.text
-
-
-async def test_spin_answers_even_if_telegram_fails(session, client, club_a, auth_a):
-    """Сообщение с промокодом уходит после ответа: сбой Telegram не мешает гостю и не отменяет выигрыш."""
-    from app.bots.registry import registry
-    from tests.audit.conftest import StrictTelegram
-
-    await make_guest(session, club_a)
-    flaky = StrictTelegram(fail_on=(methods.SendMessage,))
-    registry.use_session(flaky)
-
-    response = await client.post("/api/spin", headers=auth_a)
-
-    assert response.status_code == 200
-    code = response.json()["code"]["code"]
-    assert await session.get(PrizeCode, code) is not None
-    assert flaky.of(methods.SendMessage)  # отправить пытались — уже после ответа
-    prizes = (await client.get("/api/prizes", headers=auth_a)).json()["prizes"]
-    assert [p["code"] for p in prizes] == [code]
+    assert telegram.of(methods.SendMessage) == []  # промокод — только в приложении, не сообщением (2026-12-13)
 
 
 async def test_second_spin_hits_cooldown(session, client, club_a, auth_a):

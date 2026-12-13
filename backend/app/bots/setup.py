@@ -4,7 +4,7 @@ import secrets
 from collections.abc import Iterable
 
 from aiogram import Bot
-from aiogram.types import BotCommandScopeChat, MenuButtonWebApp, WebAppInfo
+from aiogram.types import BotCommandScopeChat, InlineKeyboardButton, InlineKeyboardMarkup, MenuButtonWebApp, WebAppInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +19,13 @@ ALLOWED_UPDATES = ["message", "callback_query"]
 # Кнопка Mini App у поля ввода и в сообщениях бота заведения (решение владельца 2026-12-13: вместо «Играть» —
 # в приложении не только игры, но и призы, правила, касса для сотрудников).
 OPEN_APP = "Открыть приложение"
+
+
+def open_keyboard(bot_id: int, tab: str | None = None) -> InlineKeyboardMarkup:
+    """Одна кнопка «Открыть приложение» под ответом гостю: всё делается в Mini App (решение 2026-12-11).
+    `tab` — сразу на вкладке (prizes, more)."""
+    url = get_settings().webapp_url_for(bot_id) + (f"&tab={tab}" if tab else "")
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=OPEN_APP, web_app=WebAppInfo(url=url))]])
 
 # Меню команд в боте заведения спрятано (решение владельца 2026-12-12): всё делается в Mini App
 # (кнопка «Открыть приложение»). Команды /rules, /privacy, /forget, /admin работают, если их набрать, — запасной путь.

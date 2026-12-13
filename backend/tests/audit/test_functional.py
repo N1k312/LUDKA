@@ -69,7 +69,7 @@ async def test_f01_full_guest_journey(session, telegram, client):
     telegram.calls.clear()
     spin = (await client.post("/api/spin", headers=h)).json()
     code = spin["code"]["code"]
-    assert code in texts(telegram.of(methods.SendMessage))  # промокод продублирован в чат
+    assert telegram.of(methods.SendMessage) == []  # промокод в чат не присылается (2026-12-13)
     assert (await client.get("/api/prizes", headers=h)).json()["prizes"][0]["status"] == "active"
 
     [check] = await bot.send(message_update(code.lower(), user_id=ADMIN))

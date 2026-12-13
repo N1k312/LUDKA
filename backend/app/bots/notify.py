@@ -5,15 +5,14 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
-from aiogram import Bot, html
+from aiogram import html
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.registry import registry
 from app.config import get_settings
-from app.models import Club, ClubBot, ClubStaff, PrizeCode, PrizeOption, StaffRole, Subscription
+from app.models import Club, ClubBot, ClubStaff, StaffRole, Subscription
 from app.services import subscription
-from app.services.business import profile_of
 
 logger = logging.getLogger(__name__)
 
@@ -40,25 +39,6 @@ def local_date(value: datetime, club: Club) -> str:
 
 def local_datetime(value: datetime, club: Club) -> str:
     return value.astimezone(ZoneInfo(club.timezone)).strftime("%d.%m.%Y %H:%M")
-
-
-def prize_message(club: Club, option: PrizeOption, code: PrizeCode) -> str:
-    """Без эмодзи: сообщение гостю должно выглядеть как от клуба, а не как шаблон."""
-    profile = profile_of(club)
-    return (
-        f"Вы выиграли: {html.bold(html.quote(option.title))}\n\n"
-        f"Промокод: {html.code(code.code)}\n"
-        f"Действует до {local_date(code.expires_at, club)} включительно.\n\n"
-        f"Покажите промокод {profile.staff} {profile.genitive} {html.quote(club.name)}, чтобы получить приз."
-    )
-
-
-async def send_prize_text(bot: Bot, chat_id: int, club_id: int, text: str) -> None:
-    """Дублирует промокод сообщением уже после ответа Mini App (фоновая задача). Сбой не отменяет выигрыш."""
-    try:
-        await bot.send_message(chat_id, text)
-    except Exception:
-        logger.exception("Не удалось отправить промокод гостю клуба %s", club_id)
 
 
 # --- Напоминания об оплате (фоновая проверка в main.py) ---------------------------------------

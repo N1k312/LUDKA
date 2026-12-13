@@ -30,7 +30,7 @@ from aiogram.types import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.notify import local_datetime
-from app.bots.setup import reset_commands
+from app.bots.setup import open_keyboard, reset_commands
 from app.config import get_settings
 from app.models import Club, ClubStaff, ClubStatus, RedemptionResult, StaffRole
 from app.bots.handlers import play_keyboard
@@ -195,7 +195,8 @@ async def notify_guest_redeemed(bot: Bot, outcome: Outcome, club: Club) -> None:
         await bot.send_message(
             outcome.guest.telegram_id,
             f"Приз получен: {html.bold(html.quote(outcome.prize.title))}\n\n"  # гостю — без эмодзи
-            f"Спасибо, что играете в {html.quote(club.name)}! Новые игры ждут вас в боте — кнопка «Открыть приложение».",
+            f"Спасибо, что играете в {html.quote(club.name)}! Новые игры ждут вас в приложении.",
+            reply_markup=open_keyboard(bot.id),
         )
     except Exception:  # гость мог заблокировать бота — погашение от этого не отменяется
         pass

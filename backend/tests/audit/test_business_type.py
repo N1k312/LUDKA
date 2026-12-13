@@ -96,9 +96,8 @@ async def test_coffee_guest_sees_coffee_words(session, telegram, client):
     guest = await session.scalar(select(Guest).where(Guest.club_id == club.id))
     await visits.grant(session, club, guest.id, staff_id=1)
     telegram.calls.clear()
-    await client.post("/api/play/wheel", headers=api(TOKEN_A, BOT_A, GUEST))
-    prize_text = telegram.of(methods.SendMessage)[-1].text
-    assert "Покажите промокод бариста кофейни" in prize_text
+    played = await client.post("/api/play/wheel", headers=api(TOKEN_A, BOT_A, GUEST))
+    assert played.status_code == 200
 
     me = (await client.get("/api/me", headers=api(TOKEN_A, BOT_A, GUEST))).json()
     assert me["club"]["words"] == {"type": "coffee", "genitive": "кофейни", "dative": "кофейне",

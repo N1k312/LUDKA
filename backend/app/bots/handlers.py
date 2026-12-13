@@ -29,7 +29,7 @@ from aiogram.types import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.bots.setup import OPEN_APP
+from app.bots.setup import OPEN_APP, open_keyboard
 from app.config import get_settings
 from app.models import Club, Guest, StaffRole
 from app.services import invites
@@ -264,18 +264,18 @@ async def consent(callback: CallbackQuery, club: Club, db: AsyncSession) -> None
 
 @router.message(Command("rules"))
 async def rules(message: Message, club: Club) -> None:
-    await message.answer(rules_text(club))
+    await message.answer(rules_text(club), reply_markup=open_keyboard(message.bot.id))
 
 
 @router.callback_query(F.data == RULES_CALLBACK)
 async def rules_button(callback: CallbackQuery, club: Club) -> None:
     await callback.answer()
-    await callback.message.answer(rules_text(club))
+    await callback.message.answer(rules_text(club), reply_markup=open_keyboard(callback.bot.id))
 
 
 @router.message(Command("privacy"))
 async def privacy(message: Message, club: Club) -> None:
-    await message.answer(privacy_text(club))
+    await message.answer(privacy_text(club), reply_markup=open_keyboard(message.bot.id, "more"))
 
 
 def forget_keyboard() -> InlineKeyboardMarkup:
@@ -302,7 +302,7 @@ async def forget_ask(message: Message, club: Club) -> None:
 async def forget_no(callback: CallbackQuery) -> None:
     await callback.answer()
     with suppress(TelegramBadRequest):
-        await callback.message.edit_text("Хорошо, данные остаются.")
+        await callback.message.edit_text("Хорошо, данные остаются.", reply_markup=open_keyboard(callback.bot.id))
 
 
 @router.callback_query(F.data == FORGET_YES)

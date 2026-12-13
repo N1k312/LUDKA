@@ -153,6 +153,8 @@ async def test_redeem_marks_code_and_notifies_guest(session, bot_a, club_a):
     assert "погашен" in edited.text
     [to_guest] = messages
     assert to_guest.chat_id == GUEST_ID and "Приз получен" in to_guest.text
+    [[button]] = to_guest.reply_markup.inline_keyboard
+    assert button.text == "Открыть приложение" and button.web_app is not None
     assert (ADMIN_A, RedemptionAction.REDEEM, RedemptionResult.REDEEMED) in await log_rows(session, club.id)
 
 

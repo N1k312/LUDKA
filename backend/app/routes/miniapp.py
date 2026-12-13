@@ -14,13 +14,12 @@ from typing import Annotated
 
 from aiogram import Bot
 from aiogram.utils.web_app import WebAppUser, safe_parse_webapp_init_data
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, HTTPException
+from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.bots.notify import prize_message, send_prize_text
 from app.bots.registry import registry
 from app.config import get_settings
 from app.crypto import decrypt
@@ -226,13 +225,13 @@ class PlayRequest(BaseModel):
 
 
 @router.post("/spin")
-async def do_spin(ctx: Context, db: Db, background: BackgroundTasks):
-    return await do_play(GameType.WHEEL, ctx, db, background)
+async def do_spin(ctx: Context, db: Db):
+    return await do_play(GameType.WHEEL, ctx, db)
 
 
 @router.post("/play/{game}")
 async def do_play(
-    game: GameType, ctx: Context, db: Db, background: BackgroundTasks,
+    game: GameType, ctx: Context, db: Db,
     body: Annotated[PlayRequest | None, Body()] = None,
 ):
     if ctx.guest is None:
@@ -254,12 +253,7 @@ async def do_play(
         )
     await db.commit()
 
-    if result.code is not None:
-        # Сообщение с промокодом — после ответа: гость сразу видит выигрыш, а не ждёт Telegram.
-        # Выигрыш уже в базе, промокод — в ответе и в «Мои призы»; сбой отправки ничего не отменяет.
-        text = prize_message(ctx.club, result.option, result.code)
-        background.add_task(send_prize_text, ctx.bot, ctx.user.id, ctx.club.id, text)
-
+    # Сообщением в бот промокод не присылается (решение владельца 2026-12-13): он в ответе и в «Мои призы».
     options = await visible_options(db, ctx.club)
     prize = option_json(result.option, options)
     return {
