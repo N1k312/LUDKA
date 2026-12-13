@@ -51,7 +51,7 @@ async def test_guest_never_sees_emoji(session, telegram, client):
     await step(message_update("/rules", user_id=GUEST))                              # правила
     telegram.calls.clear()
     code = (await client.post("/api/play/wheel", headers=api(TOKEN_A, BOT_A, GUEST))).json()["code"]["code"]
-    seen.extend(guest_texts(telegram, GUEST))                                        # промокод в чат
+    seen.extend(guest_texts(telegram, GUEST))                                        # после игры (промокод в чат не шлём)
     await bot.send(callback_update(REDEEM_PREFIX + code, user_id=ADMIN))
     seen.extend(guest_texts(telegram, GUEST))                                        # «Приз получен»
 

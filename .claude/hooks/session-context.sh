@@ -35,8 +35,8 @@ else
 fi
 
 echo
-echo "Открытые пункты plan.md:"
-grep -n '^- \[ \]' plan.md 2>/dev/null | head -12 | sed 's/^/  /'
+echo "Открытые пункты docs/plan.md:"
+grep -n '^- \[ \]' docs/plan.md 2>/dev/null | head -12 | sed 's/^/  /'
 
 echo
 echo "Перед работой открой документы по теме задачи — таблица в CLAUDE.md (docs/*.md)."

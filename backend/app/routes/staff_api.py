@@ -186,7 +186,7 @@ async def scan(body: ScanRequest, ctx: Staff, db: Db) -> dict:
     text = body.text.strip()
     if visits.is_token(text):
         if not after_visit(ctx.club):
-            raise api_error(422, "not_after_visit", "Это QR гостя, а не промокод. Он нужен только барбершопам.")
+            raise api_error(422, "not_after_visit", "Это QR гостя, а не промокод. Здесь игра по времени — QR гостя не нужен.")
         guest_id = visits.guest_id_from_token(ctx.club, text)
         guest = await visits.find_guest(db, ctx.club, guest_id) if guest_id else None
         if guest is None:  # чужое заведение, подделка или удалённый гость
