@@ -87,8 +87,8 @@ async def test_permissions_in_admin_me(session, telegram, client):
     await setup(session, telegram, client)
     admin = (await client.get("/api/admin/me", headers=a(ADMIN))).json()["can"]
     boss = (await client.get("/api/admin/me", headers=a(SUPER))).json()["can"]
-    assert admin == {"prizes": False, "staff": False, "branding": True, "customize": False}
-    assert boss == {"prizes": True, "staff": True, "branding": True, "customize": True}
+    assert admin == {"prizes": False, "staff": False, "branding": True, "customize": False, "info": False}
+    assert boss == {"prizes": True, "staff": True, "branding": True, "customize": True, "info": True}
 
 
 async def test_barber_masters_have_no_branding(session, telegram, client):

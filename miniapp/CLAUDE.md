@@ -15,10 +15,10 @@
 | `src/rarity.ts` | цвета и названия редкости, оформление карточек игр |
 | `src/Icon.tsx` | свои SVG-иконки (`Icon`, `PrizeIcon`) и картинки игр (`GameArt`, `CupArt`, `CaseArt`) — **вместо эмодзи** |
 | `src/Prizes.tsx` | «Мои призы», сортировка, QR на весь экран (`QrModal`) |
-| `src/More.tsx` | вкладка «Ещё»: правила, «Мои данные» (`/api/privacy`), «Удалить мои данные» (`/api/forget`) с подтверждением |
+| `src/More.tsx` | вкладка «Ещё»: карточка заведения (`VenueCard`, если заполнена), правила, «Мои данные» (`/api/privacy`), «Удалить мои данные» (`/api/forget`) с подтверждением |
 | `src/Admin.tsx` | вкладка «Админ» (только при `me.staff`): касса — сканер `showScanQrPopup` → `/api/admin/scan`, ввод кода, «Погасить», экран гостя и «Отметить визит»; меню разделов по `can` из `/api/admin/me`; «Сегодня». Эмодзи здесь не нужны — те же иконки |
 | `src/Platform.tsx` | пульт владельца платформы (`?platform=1`, заголовок `X-Platform`): список заведений, новое, карточка, оплата, бот, тип, правила, QR, доступ, сброс; разделы заведения — из `AdminPanel.tsx` (`setPlatformClub` → `X-Club-Id`) |
-| `src/AdminPanel.tsx` | разделы: «Гости», «Игры и призы», «Сотрудники» (ссылка-приглашение, `shareLink`), «Оформление» (черновик, `setPreview` → `?preview=1`). Картинки — `File` телом запроса |
+| `src/AdminPanel.tsx` | разделы: «Гости», «Игры и призы», «Сотрудники» (ссылка-приглашение, `shareLink`), «Оформление» (черновик, `setPreview` → `?preview=1`), «Карточка заведения» (`VenuePage`). Картинки — `File` телом запроса |
 | `src/Scanner.tsx` | режим `?scan=1` для админа: сканер Telegram → `sendData` боту (промокод или QR гостя `VISIT-…` для отметки визита) |
 | `src/api.ts` | запросы с `initData` и `X-Bot-Id`, типы, `shareContact()`; после изменения оформления, игр, призов или лимита — событие `onSettingsChanged`, `App.tsx` перечитывает `/me` и сразу применяет (и при возврате в приложение) |
 | `src/telegram.ts` | типы `Telegram.WebApp`, `haptic`, `goFullscreen`, `reducedMotion` |

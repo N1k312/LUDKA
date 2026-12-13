@@ -2,9 +2,9 @@
 // Удаление — отзыв согласия по закону РК о персональных данных; решает и удаляет сервер.
 
 import { type FormEvent, useEffect, useState } from "react";
-import { ApiError, api, type Me, type Privacy } from "./api";
+import { ApiError, api, type Me, type Privacy, type VenueInfo } from "./api";
 import { Icon } from "./Icon";
-import { haptic } from "./telegram";
+import { haptic, openExternal } from "./telegram";
 
 /** onChanged(toGames) — обновить данные; после удаления — вернуться к регистрации на «Играх». */
 export function MoreTab({ me, onShowRules, onChanged }: {
@@ -31,6 +31,7 @@ export function MoreTab({ me, onShowRules, onChanged }: {
   return (
     <>
       <h2 className="page-title">Ещё</h2>
+      {me.club.info && <VenueCard name={me.club.name} info={me.club.info} />}
       <div className="list-group">
         <button className="list-row" onClick={onShowRules}>
           <Icon name="rules" size={20} />
@@ -164,5 +165,34 @@ function ForgetModal({ timer, onClose, onDone }: { timer: boolean; onClose: () =
         )}
       </div>
     </div>
+  );
+}
+
+/** Карточка заведения: фото, адрес, часы и кнопки. Ссылки готовит сервер (только https:// и tel:). */
+function VenueCard({ name, info }: { name: string; info: VenueInfo }) {
+  const links = [
+    info.booking_url && { label: "Записаться", url: info.booking_url, primary: true },
+    info.phone_url && { label: "Позвонить", url: info.phone_url },
+    info.map_url && { label: "На карте", url: info.map_url },
+    info.instagram_url && { label: "Instagram", url: info.instagram_url },
+  ].filter(Boolean) as { label: string; url: string; primary?: boolean }[];
+  return (
+    <section className="venue-card">
+      {info.photo_url && <img className="venue-photo" src={info.photo_url} alt="" />}
+      <div className="venue-body">
+        <h3 className="venue-name">{name}</h3>
+        {info.address && <p className="venue-line"><Icon name="pin" size={16} />{info.address}</p>}
+        {info.hours && <p className="venue-line venue-hours"><Icon name="clock" size={16} />{info.hours}</p>}
+        {info.phone && <p className="venue-line"><Icon name="phone" size={16} />{info.phone}</p>}
+        {links.length > 0 && (
+          <div className="venue-actions">
+            {links.map((l) => (
+              <button key={l.label} className={`button button-small ${l.primary ? "" : "button-secondary"}`}
+                onClick={() => { haptic.impact("light"); openExternal(l.url); }}>{l.label}</button>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
   );
 }

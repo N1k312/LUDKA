@@ -153,6 +153,7 @@ async def card(db: AsyncSession, club: Club) -> dict:
         "admins": len(s["admins"]),
         "rules": club.rules_text,
         "rules_max": RULES_MAX_LENGTH,
+        "info": bool(club.info),
         "warnings": warnings,
         # Пока не всё сделано — список шагов, потом null (блок в карточке пропадает).
         "launch": None if all(x.done for x in steps) else [

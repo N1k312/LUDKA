@@ -73,6 +73,7 @@ backup: pg_dump + картинки → BACKUP_DIR раз в сутки
 | `PUT` / `DELETE /admin/prizes/{id}/image` | картинка приза телом запроса (JPG/PNG/WebP до 5 МБ, сжимается) |
 | `GET /admin/staff` · `DELETE /admin/staff/{telegram_id}` | сотрудники (`can.staff`); убрать (себя и суперадмина — нельзя, 409) |
 | `POST /admin/staff/invite` `{role}` | ссылка-приглашение `t.me/<бот>?start=inv_<токен>` (одноразовая, сутки; суперадмина — только владелец платформы). Бот принимает её в `/start` (`services/invites.py`) |
+| `GET` / `PUT /admin/info` `{address, hours, phone, instagram, booking, map}` · `PUT` / `DELETE /admin/info/photo` | карточка заведения (`can.info` — суперадмин и владелец): присланные поля меняются, пустая строка убирает; ссылки только `https://`, Instagram — имя аккаунта. Гость получает её в `/me` → `club.info` с готовыми ссылками и видит вверху вкладки «Ещё» |
 | `GET` / `POST /admin/branding` `{palette, style, code_prefix}` · `PUT` / `DELETE /admin/branding/logo` | оформление (`can.branding`) |
 | `POST /admin/branding/custom` `{accent, rim, background, font}` · `DELETE /admin/branding/custom/{key}` · `PUT /admin/branding/custom/images/{key}` · `POST …/publish` · `POST …/discard` | своё оформление (`can.customize`): правки идут в черновик, гости видят после «Опубликовать»; предпросмотр — Mini App с `?preview=1` (заголовок `X-Preview`) |
 

@@ -6,7 +6,7 @@
 
 | Таблица | Ключ | Важное |
 | --- | --- | --- |
-| `clubs` | id | name, timezone (`Asia/Almaty`), **business_type** (`club` / `coffee` / `barber` — тип заведения, см. ниже), **status** (`active` / `disabled` — доступ отключён владельцем платформы), `rules_text`, `branding` (JSONB), **cooldown_seconds** (лимит — один на все игры, по умолчанию 604800), **cooldown_reset_at** (сброс ожидания всем: игры до этого момента в лимит не считаются) |
+| `clubs` | id | name, timezone (`Asia/Almaty`), **business_type** (`club` / `coffee` / `barber` — тип заведения, см. ниже), **status** (`active` / `disabled` — доступ отключён владельцем платформы), `rules_text`, `branding` (JSONB), **info** (JSONB — карточка заведения для гостя: `address`, `hours`, `phone`, `instagram` (имя аккаунта), `booking`, `map` (только `https://`), `photo` (файл в `MEDIA_DIR/<club_id>/`); менять только через `services/venue.py`), **cooldown_seconds** (лимит — один на все игры, по умолчанию 604800), **cooldown_reset_at** (сброс ожидания всем: игры до этого момента в лимит не считаются) |
 | `club_bots` | **bot_id** (Telegram id бота) | club_id UNIQUE (один бот на клуб), `token_encrypted` (Fernet), `webhook_secret`, status |
 | `club_staff` | id | club_id, telegram_id, role `owner` (= суперадмин клуба) / `admin`, first_name, username. UNIQUE (club_id, telegram_id); частичный UNIQUE «один owner на клуб» |
 | `guests` | id | club_id, telegram_id, username, first_name, phone (`+цифры`), club_login (логин в системе ПК-клуба, до 32 символов; `Profile.club_login`), consent_at. UNIQUE (club_id, telegram_id), (club_id, phone), (club_id, id) |

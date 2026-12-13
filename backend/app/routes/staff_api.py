@@ -24,7 +24,7 @@ from app.db import get_session
 from app.models import MAX_BIGINT, BotStatus, Club, ClubBot, GameType, Guest, PrizeOption, RedemptionResult, StaffRole
 from app.routes.miniapp import MiniAppContext, api_error, miniapp_context
 from app.routes.platform_auth import platform_user
-from app.services import branding, clubs, custom_branding, guest_list, images, invites, stats, visits
+from app.services import branding, clubs, custom_branding, guest_list, images, invites, stats, venue, visits
 from app.services import prizes as prize_service
 from app.services.branding import BrandingError
 from app.services.business import STYLE_TITLES, after_visit, profile_of
@@ -165,6 +165,7 @@ def permissions(ctx: StaffContext) -> dict:
         "staff": can_manage_admins(ctx.role),
         "branding": can_edit_branding(ctx.role, ctx.club),
         "customize": can_customize_branding(ctx.role),
+        "info": can_customize_branding(ctx.role),  # карточка заведения — суперадмин и владелец
     }
 
 
@@ -516,6 +517,68 @@ async def staff_remove(telegram_id: int, ctx: Staff, db: Db) -> dict:
 
 
 # --- Оформление --------------------------------------------------------------------------------
+
+
+# --- Карточка заведения (суперадмин и владелец платформы) ------------------------------------
+
+
+class InfoChange(BaseModel):
+    """Только присланные поля; пустая строка — убрать."""
+    address: str | None = Field(default=None, max_length=venue.ADDRESS_MAX + 50)
+    hours: str | None = Field(default=None, max_length=venue.HOURS_MAX + 50)
+    phone: str | None = Field(default=None, max_length=64)
+    instagram: str | None = Field(default=None, max_length=venue.URL_MAX)
+    booking: str | None = Field(default=None, max_length=venue.URL_MAX + 50)
+    map: str | None = Field(default=None, max_length=venue.URL_MAX + 50)
+
+
+def info_editor(ctx: StaffContext) -> None:
+    require(can_customize_branding(ctx.role), "Карточку заведения меняет суперадмин")
+
+
+def venue_error(e: Exception):
+    return api_error(422, "venue_error", str(e).rstrip("."))
+
+
+@router.get("/info")
+async def info_get(ctx: Staff) -> dict:
+    info_editor(ctx)
+    return venue.editor(ctx.club)
+
+
+@router.put("/info")
+async def info_change(body: InfoChange, ctx: Staff, db: Db) -> dict:
+    info_editor(ctx)
+    try:
+        venue.update(ctx.club, body.model_dump(exclude_unset=True))
+    except venue.VenueError as e:  # без commit: ничего не сохранится
+        raise venue_error(e) from None
+    await db.commit()
+    return venue.editor(ctx.club)
+
+
+@router.put("/info/photo")
+async def info_photo(request: Request, ctx: Staff, db: Db) -> dict:
+    info_editor(ctx)
+    content = await image_body(request)
+    try:
+        old = await venue.set_photo(ctx.club, content)
+    except venue.VenueError as e:
+        raise venue_error(e) from None
+    await db.commit()
+    if old is not None:
+        old.unlink(missing_ok=True)
+    return venue.editor(ctx.club)
+
+
+@router.delete("/info/photo")
+async def info_photo_remove(ctx: Staff, db: Db) -> dict:
+    info_editor(ctx)
+    old = venue.remove_photo(ctx.club)
+    await db.commit()
+    if old is not None:
+        old.unlink(missing_ok=True)
+    return venue.editor(ctx.club)
 
 
 class BrandingChange(BaseModel):

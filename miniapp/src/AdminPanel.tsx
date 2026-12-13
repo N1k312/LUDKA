@@ -1,11 +1,12 @@
-// Разделы админ-панели в Mini App: гости, игры и призы, сотрудники (приглашение ссылкой), оформление.
+// Разделы админ-панели в Mini App: гости, игры и призы, сотрудники (приглашение ссылкой), оформление,
+// карточка заведения (адрес, часы, ссылки, фото — гость видит её во вкладке «Ещё»).
 // Какие разделы видны и что можно менять — решает сервер (/api/admin/me → can); здесь только экраны.
 // Касса и «Сегодня» — в Admin.tsx.
 
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError, api, type AdminPrize, type BrandingState, type GamesState, type GuestList, type GuestView,
-  type StaffState,
+  type StaffState, type VenueForm,
 } from "./api";
 import { GuestCard } from "./Admin";
 import { formatDate } from "./format";
@@ -661,5 +662,79 @@ function ColorRow({ label, value, note, busy, onPick, onReset }: {
         <button className="icon-button" aria-label="Сбросить" disabled={busy} onClick={onReset}><Icon name="x" size={16} /></button>
       )}
     </div>
+  );
+}
+
+// --- Карточка заведения (суперадмин и владелец) ------------------------------------------------
+
+type VenueField = "address" | "hours" | "phone" | "instagram" | "booking" | "map";
+
+const VENUE_FIELDS: { key: VenueField; label: string; placeholder: string; multiline?: boolean; type?: string }[] = [
+  { key: "address", label: "Адрес", placeholder: "Алматы, ул. Абая 10" },
+  { key: "hours", label: "Часы работы", placeholder: "Ежедневно 10:00–21:00", multiline: true },
+  { key: "phone", label: "Телефон", placeholder: "+7 701 123 45 67", type: "tel" },
+  { key: "booking", label: "Ссылка «Записаться»", placeholder: "https://… (запись онлайн или WhatsApp)", type: "url" },
+  { key: "instagram", label: "Instagram", placeholder: "@barber_king" },
+  { key: "map", label: "Ссылка «На карте»", placeholder: "https://2gis.kz/…", type: "url" },
+];
+
+export function VenuePage({ onBack, back }: { onBack: () => void; back?: string }) {
+  const [state, setState] = useState<VenueForm | null>(null);
+  const [form, setForm] = useState<Record<VenueField, string> | null>(null);
+  const [saved, setSaved] = useState(false);
+  const { busy, error, run } = useAction();
+
+  const apply = async (action: () => Promise<VenueForm>) => {
+    const s = await run(action);
+    if (s) {
+      setState(s);
+      setForm({ address: s.address, hours: s.hours, phone: s.phone, instagram: s.instagram, booking: s.booking, map: s.map });
+    }
+    return s;
+  };
+  useEffect(() => { apply(() => api.admin.info()); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const changed = !!(state && form && VENUE_FIELDS.some((f) => form[f.key] !== state[f.key]));
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!form || !state) return;
+    const changes = Object.fromEntries(VENUE_FIELDS.filter((f) => form[f.key] !== state[f.key]).map((f) => [f.key, form[f.key]]));
+    if (await apply(() => api.admin.setInfo(changes))) setSaved(true);
+  };
+
+  return (
+    <Page title="Карточка заведения" onBack={onBack} back={back}>
+      <p className="muted">Гости видят её во вкладке «Ещё»: фото, адрес, часы и кнопки. Заполните то, что нужно, остальное можно оставить пустым.</p>
+      {error && <p className="error-text">{error}</p>}
+      {!state || !form ? <Loading /> : (
+        <>
+          <div className="list-caption">Фото</div>
+          <div className="admin-actions">
+            {state.photo_url && <img className="venue-photo-thumb" src={state.photo_url} alt="" />}
+            <PickImage label={state.photo_url ? "Заменить" : "Загрузить"} busy={busy} onPick={(f) => apply(() => api.admin.infoPhoto(f))} />
+            {state.photo_url && (
+              <button className="button button-secondary button-small" disabled={busy}
+                onClick={() => apply(() => api.admin.infoPhoto(null))}>Убрать</button>
+            )}
+          </div>
+          <form className="admin-form venue-form" onSubmit={save}>
+            {VENUE_FIELDS.map((f) => (
+              <label key={f.key} className="field">
+                <span className="field-label">{f.label}</span>
+                {f.multiline ? (
+                  <textarea className="input textarea" rows={2} value={form[f.key]} placeholder={f.placeholder}
+                    maxLength={state.limits.hours} onChange={(e) => { setSaved(false); setForm({ ...form, [f.key]: e.target.value }); }} />
+                ) : (
+                  <input className="input" value={form[f.key]} placeholder={f.placeholder} type={f.type ?? "text"}
+                    maxLength={f.key === "address" ? state.limits.address : 300}
+                    onChange={(e) => { setSaved(false); setForm({ ...form, [f.key]: e.target.value }); }} />
+                )}
+              </label>
+            ))}
+            <button className="button" type="submit" disabled={busy || !changed}>{saved && !changed ? "Сохранено" : "Сохранить"}</button>
+          </form>
+        </>
+      )}
+    </Page>
   );
 }

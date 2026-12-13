@@ -28,7 +28,7 @@ from app.db import get_session
 from app.models import MAX_BIGINT, BotStatus, Club, ClubBot, GameType, Guest, PrizeCode, PrizeOption
 from app.services.codes import code_status
 from app.services.forget import forget_guest, privacy_sections
-from app.services import branding, business, clubs, custom_branding, visits
+from app.services import branding, business, clubs, custom_branding, venue, visits
 from app.services.guests import accept_consent, can_play, get_or_create_guest, is_registered, set_login
 from app.services.prizes import image_url, rarity
 from app.services.staff import ROLE_TITLES, can_customize_branding, role_in_club
@@ -135,7 +135,7 @@ async def me(ctx: Context, db: Db, x_preview: Annotated[str | None, Header()] = 
     return {
         "games": games,
         "club": {"name": ctx.club.name, "timezone": ctx.club.timezone, "words": business.words(ctx.club),
-                 "style": business.style(ctx.club)},
+                 "style": business.style(ctx.club), "info": venue.public(ctx.club)},
         "guest": {
             "first_name": ctx.user.first_name,
             "registered": registered,

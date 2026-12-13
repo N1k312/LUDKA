@@ -42,6 +42,8 @@ interface TelegramWebApp {
   showConfirm?(message: string, callback?: (ok: boolean) => void): void;
   /** Открыть ссылку t.me внутри Telegram (Bot API 6.1+). */
   openTelegramLink?(url: string): void;
+  /** Внешняя ссылка в браузере (Bot API 6.1+ — с try_instant_view). */
+  openLink?(url: string, options?: { try_instant_view?: boolean }): void;
   onEvent(event: string, handler: () => void): void;
   offEvent(event: string, handler: () => void): void;
   MainButton: BottomButton;
@@ -113,4 +115,11 @@ export function shareLink(url: string, text: string): void {
   const share = `https://t.me/share/url?${new URLSearchParams({ url, text })}`;
   if (inTelegram && tg!.openTelegramLink && tg!.isVersionAtLeast("6.1")) tg!.openTelegramLink(share);
   else window.open(share, "_blank");
+}
+
+/** Открыть ссылку заведения: t.me — внутри Telegram, остальное — во внешнем браузере. */
+export function openExternal(url: string): void {
+  if (tg && url.startsWith("https://t.me/") && tg.openTelegramLink) tg.openTelegramLink(url);
+  else if (tg?.openLink && !url.startsWith("tel:")) tg.openLink(url);
+  else window.open(url, "_blank");
 }

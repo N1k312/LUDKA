@@ -132,7 +132,8 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
 
   if (key === "GET /me") {
     const me: Me = {
-      club: { name: brandKey ? "Cyber Arena" : "Тестовый клуб", timezone: "Asia/Almaty", words: mockWords, style: brandTouched ? brand.style : mockStyle },
+      club: { name: brandKey ? "Cyber Arena" : "Тестовый клуб", timezone: "Asia/Almaty", words: mockWords, style: brandTouched ? brand.style : mockStyle,
+              info: params.has("noinfo") ? null : venuePublic() },
       guest: { first_name: "Никита", registered: hasConsent && hasPhone && (!loginRequired || !!clubLogin),
                has_phone: hasPhone, has_consent: hasConsent, login_required: loginRequired, club_login: clubLogin },
       available: variant !== "unavailable",
@@ -402,7 +403,7 @@ function admin2<T>(method: string, path: string, body: unknown): T | undefined {
   const image = () => (body instanceof Blob ? URL.createObjectURL(body) : null);
   if (method === "GET" && path === "/admin/me") {
     return { role: owner ? "superadmin" : "admin", after_visit: barber,
-      can: { prizes: owner, staff: owner, branding: owner || !barber, customize: owner } } as T;
+      can: { prizes: owner, staff: owner, branding: owner || !barber, customize: owner, info: owner } } as T;
   }
   if (method === "GET" && path.startsWith("/admin/guests?")) {
     const q = new URLSearchParams(path.split("?")[1]).get("q")?.toLowerCase();
@@ -457,6 +458,14 @@ function admin2<T>(method: string, path: string, body: unknown): T | undefined {
     }
     if (method === "DELETE") staff = { ...staff, items: staff.items.filter((s) => s.telegram_id !== Number(path.split("/")[3])) };
     return staff as T;
+  }
+  if (path === "/admin/info") {
+    if (method === "PUT") Object.assign(venue, Object.fromEntries(Object.entries(b).map(([k, v]) => [k, String(v ?? "")])));
+    return { ...venue, limits: { address: 200, hours: 300 } } as T;
+  }
+  if (path === "/admin/info/photo") {
+    venue.photo_url = method === "PUT" ? "https://picsum.photos/seed/barber/1280/720" : null;
+    return { ...venue, limits: { address: 200, hours: 300 } } as T;
   }
   if (path.startsWith("/admin/branding")) {
     if (!owner && barber) forbid("Оформление этого заведения меняет суперадмин");
@@ -532,4 +541,19 @@ function mockAdmin<T>(key: string, body: unknown): T {
     return today as T;
   }
   throw new ApiError(404, "not_found", "Не найдено");
+}
+
+// --- Карточка заведения ----------------------------------------------------------------------
+const venue = {
+  address: "Алматы, ул. Абая 10", hours: "Пн–Пт 10:00–21:00\nСб–Вс 11:00–20:00", phone: "+7 701 123 45 67",
+  instagram: "barber_king", booking: "https://wa.me/77011234567", map: "https://2gis.kz/almaty",
+  photo_url: "https://picsum.photos/seed/barber/1280/720" as string | null,
+};
+function venuePublic() {
+  return {
+    address: venue.address || null, hours: venue.hours || null, phone: venue.phone || null,
+    phone_url: venue.phone ? `tel:+${venue.phone.replace(/\D/g, "")}` : null,
+    booking_url: venue.booking || null, map_url: venue.map || null, instagram: venue.instagram || null,
+    instagram_url: venue.instagram ? `https://instagram.com/${venue.instagram}` : null, photo_url: venue.photo_url,
+  };
 }

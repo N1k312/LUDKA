@@ -8,7 +8,7 @@ import {
   ApiError, api, setPlatformClub, type PlatformBilling, type PlatformCard, type PlatformClubRow, type PlatformData, type Today,
 } from "./api";
 import { TodayCard } from "./Admin";
-import { BrandingPage, GamesPage, GuestsPage, Loading, Page, StaffPage, useAction } from "./AdminPanel";
+import { BrandingPage, GamesPage, GuestsPage, Loading, Page, StaffPage, VenuePage, useAction } from "./AdminPanel";
 import { formatDate } from "./format";
 import { Icon, type IconName } from "./Icon";
 import { confirmAction, goFullscreen, tg } from "./telegram";
@@ -136,7 +136,7 @@ function NewClub({ kinds, onBack, onCreated }: { kinds: Kinds; onBack: () => voi
   );
 }
 
-type Section = "card" | "today" | "guests" | "games" | "staff" | "branding" | "billing" | "bot" | "kind" | "rules" | "qr" | "data";
+type Section = "card" | "today" | "guests" | "games" | "staff" | "branding" | "venue" | "billing" | "bot" | "kind" | "rules" | "qr" | "data";
 
 function ClubScreen({ id, kinds, onBack }: { id: number; kinds: Kinds; onBack: () => void }) {
   const [card, setCard] = useState<PlatformCard | null>(null);
@@ -159,6 +159,7 @@ function ClubScreen({ id, kinds, onBack }: { id: number; kinds: Kinds; onBack: (
     case "games": return <GamesPage onBack={toCard} back={back} />;
     case "staff": return <StaffPage tz={tz} clubName={card.name} onBack={toCard} back={back} />;
     case "branding": return <BrandingPage onBack={toCard} back={back} />;
+    case "venue": return <VenuePage onBack={toCard} back={back} />;
     case "billing": return <BillingPage id={id} tz={tz} back={back} onBack={toCard} />;
     case "bot": return <BotPage card={card} onBack={toCard} onSaved={(c) => { setCard(c); setSection("card"); }} />;
     case "kind": return <KindPage card={card} kinds={kinds} onBack={toCard} onSaved={(c) => { setCard(c); setSection("card"); }} />;
@@ -204,6 +205,7 @@ function ClubScreen({ id, kinds, onBack }: { id: number; kinds: Kinds; onBack: (
         {row("gift", "Игры и призы", "games")}
         {row("briefcase", "Сотрудники", "staff", card.owner ? undefined : "пригласите суперадмина")}
         {row("palette", "Оформление", "branding")}
+        {row("store", "Карточка заведения", "venue", card.info ? undefined : "не заполнена")}
       </div>
 
       <div className="list-caption">Настройки</div>

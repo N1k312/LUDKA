@@ -8,7 +8,7 @@ export type IconName =
   | "gamepad" | "gift" | "rules" | "volume" | "mute" | "offline" | "lock" | "alert" | "pause"
   | "tool" | "clock" | "back" | "qr" | "check" | "phone" | "x" | "trophy" | "retry"
   | "wheel" | "cup" | "box" | "chevron" | "more" | "shield" | "trash" | "scan" | "briefcase"
-  | "users" | "palette" | "plus" | "image" | "link" | "chart" | "search";
+  | "users" | "palette" | "plus" | "image" | "link" | "chart" | "search" | "pin" | "store";
 
 const PATHS: Record<IconName, ReactNode> = {
   gamepad: (
@@ -77,6 +77,19 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   back: <path d="m15 18-6-6 6-6" />,
+  pin: (
+    <>
+      <path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" />
+      <circle cx="12" cy="9.5" r="2.5" />
+    </>
+  ),
+  store: (
+    <>
+      <path d="M4 10v10h16V10" />
+      <path d="M3 10 5 4h14l2 6c0 1.7-1.3 2.5-3 2.5S15 11.7 15 10c0 1.7-1.3 2.5-3 2.5S9 11.7 9 10c0 1.7-1.3 2.5-3 2.5S3 11.7 3 10z" />
+      <path d="M10 20v-5h4v5" />
+    </>
+  ),
   qr: (
     <>
       <rect x="3" y="3" width="7" height="7" rx="1" />

@@ -61,7 +61,8 @@ ENDPOINTS = [("GET", "/api/me"), ("GET", "/api/wheel"), ("POST", "/api/spin"), (
              ("PUT", "/api/admin/branding/logo"), ("DELETE", "/api/admin/branding/logo"),
              ("POST", "/api/admin/branding/custom"), ("DELETE", "/api/admin/branding/custom/accent"),
              ("PUT", "/api/admin/branding/custom/images/cup"), ("POST", "/api/admin/branding/custom/publish"),
-             ("POST", "/api/admin/branding/custom/discard")]
+             ("POST", "/api/admin/branding/custom/discard"), ("GET", "/api/admin/info"), ("PUT", "/api/admin/info"),
+             ("PUT", "/api/admin/info/photo"), ("DELETE", "/api/admin/info/photo")]
 
 
 async def guest_with_code(session, club) -> PrizeCode:

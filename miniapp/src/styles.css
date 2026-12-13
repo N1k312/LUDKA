@@ -1954,3 +1954,78 @@ button.admin-row {
 .textarea { min-height: 220px; resize: vertical; font: inherit; line-height: 1.45; }
 .platform-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; }
 .platform-legend .rarity-dot { display: inline-block; width: 8px; height: 8px; vertical-align: middle; }
+
+/* Карточка заведения во вкладке «Ещё» */
+.venue-card {
+  margin: 0 0 18px;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--card, color-mix(in srgb, var(--text) 6%, transparent));
+  border: 0.5px solid var(--line);
+}
+
+.venue-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+.venue-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px 16px;
+}
+
+.venue-name {
+  margin: 0 0 2px;
+  font-size: 20px;
+}
+
+.venue-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--hint);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.venue-line .icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.venue-hours {
+  white-space: pre-line;
+}
+
+.venue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.venue-actions .button {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+.venue-photo-thumb {
+  width: 96px;
+  height: 54px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.venue-form {
+  margin-top: 16px;
+}
+
+.venue-form .textarea {
+  min-height: 0;
+  height: auto;
+}

@@ -70,7 +70,7 @@ export interface Visit {
 export type Style = "minimal" | "tiles";
 
 export interface Me {
-  club: { name: string; timezone: string; words?: Words; style?: Style };
+  club: { name: string; timezone: string; words?: Words; style?: Style; info?: VenueInfo | null };
   guest: {
     first_name: string;
     registered: boolean;
@@ -140,6 +140,33 @@ export interface AdminCan {
   staff: boolean;
   branding: boolean;
   customize: boolean;
+  /** Карточка заведения (суперадмин и владелец). Нет у сервера старой версии. */
+  info?: boolean;
+}
+
+/** Карточка заведения для гостя: готовые ссылки (только https://, телефон — tel:). */
+export interface VenueInfo {
+  address: string | null;
+  hours: string | null;
+  phone: string | null;
+  phone_url: string | null;
+  booking_url: string | null;
+  map_url: string | null;
+  instagram: string | null;
+  instagram_url: string | null;
+  photo_url: string | null;
+}
+
+/** Форма карточки: значения как ввели («» — пусто). */
+export interface VenueForm {
+  address: string;
+  hours: string;
+  phone: string;
+  instagram: string;
+  booking: string;
+  map: string;
+  photo_url: string | null;
+  limits: { address: number; hours: number };
 }
 
 export interface AdminMe {
@@ -313,7 +340,7 @@ export const isMock = import.meta.env.DEV && params.has("mock");
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 // Настройки, которые видны в самом приложении: оформление, игры, призы, лимит.
-const SETTINGS_PATHS = ["/admin/branding", "/admin/games", "/admin/prizes", "/admin/cooldown"];
+const SETTINGS_PATHS = ["/admin/branding", "/admin/games", "/admin/prizes", "/admin/cooldown", "/admin/info"];
 const SETTINGS_EVENT = "app:settings-changed";
 
 /** Подписка на «настройки заведения изменились» — приложение перечитывает /me и сразу применяет. */
@@ -402,6 +429,8 @@ export interface PlatformCard {
   admins: number;
   rules: string | null;
   rules_max: number;
+  /** Карточка заведения для гостя заполнена. */
+  info?: boolean;
   warnings: string[];
   /** «Готово к запуску»: шаги, пока не все сделаны; null — всё готово. */
   launch: { key: string; title: string; done: boolean; hint: string; section: string | null }[] | null;
@@ -459,6 +488,10 @@ export const api = {
     staff: () => request<StaffState>("GET", "/admin/staff"),
     invite: (role: "admin" | "owner") => request<{ link: string; expires_at: string }>("POST", "/admin/staff/invite", { role }),
     removeStaff: (id: number) => request<StaffState>("DELETE", `/admin/staff/${id}`),
+    info: () => request<VenueForm>("GET", "/admin/info"),
+    setInfo: (changes: Partial<Omit<VenueForm, "photo_url" | "limits">>) => request<VenueForm>("PUT", "/admin/info", changes),
+    infoPhoto: (file: Blob | null) =>
+      file ? request<VenueForm>("PUT", "/admin/info/photo", file) : request<VenueForm>("DELETE", "/admin/info/photo"),
     branding: () => request<BrandingState>("GET", "/admin/branding"),
     setBranding: (b: { palette?: string; style?: Style; code_prefix?: string }) => request<BrandingState>("POST", "/admin/branding", b),
     logo: (file: Blob | null) =>

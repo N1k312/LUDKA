@@ -5,14 +5,14 @@
 
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { ApiError, api, type AdminCan, type AdminGuest, type CodeCheck, type GuestView, type Me, type ScanResult, type Today } from "./api";
-import { BrandingPage, GamesPage, GuestsPage, StaffPage, setPreview } from "./AdminPanel";
+import { BrandingPage, GamesPage, GuestsPage, StaffPage, VenuePage, setPreview } from "./AdminPanel";
 import { formatDate } from "./format";
 import { Icon, type IconName } from "./Icon";
 import { haptic, tg } from "./telegram";
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : "Что-то пошло не так, попробуйте ещё раз");
 
-type Section = "home" | "guests" | "games" | "staff" | "branding";
+type Section = "home" | "guests" | "games" | "staff" | "branding" | "venue";
 
 export function AdminTab({ me }: { me: Me }) {
   const [section, setSection] = useState<Section>("home");
@@ -27,6 +27,7 @@ export function AdminTab({ me }: { me: Me }) {
   if (section === "games") return <GamesPage onBack={home} />;
   if (section === "staff") return <StaffPage tz={me.club.timezone} clubName={me.club.name} onBack={home} />;
   if (section === "branding") return <BrandingPage onBack={home} />;
+  if (section === "venue") return <VenuePage onBack={home} />;
   return <Cashier me={me} can={can} onOpen={setSection} />;
 }
 
@@ -145,6 +146,7 @@ function Cashier({ me, can, onOpen }: { me: Me; can: AdminCan | null; onOpen: (s
         {can?.prizes && <MenuRow icon="gift" label="Игры и призы" onClick={() => onOpen("games")} />}
         {can?.staff && <MenuRow icon="briefcase" label="Сотрудники" onClick={() => onOpen("staff")} />}
         {can?.branding && <MenuRow icon="palette" label="Оформление" onClick={() => onOpen("branding")} />}
+        {can?.info && <MenuRow icon="store" label="Карточка заведения" onClick={() => onOpen("venue")} />}
       </div>
 
       <TodayCard today={today} onRefresh={loadToday} />
