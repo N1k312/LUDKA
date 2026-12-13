@@ -39,6 +39,7 @@ const mockWords: Words | undefined = MOCK_WORDS[params.get("kind") ?? ""];
 const mockStyle: Style = (params.get("style") as Style | null) ?? (mockWords ? "minimal" : "tiles");
 // Барбершоп — игра после визита, кофейня — после покупки; &visit=credit — попытка уже начислена.
 const afterVisit = ["barber", "coffee"].includes(params.get("kind") ?? "");
+const OPENED_AT = Date.now();
 const mockVisit = afterVisit
   ? { required: true, has_credit: params.get("visit") === "credit",
       expires_at: new Date(Date.now() + 14 * 86400e3).toISOString(), qr: "VISIT-1-0123456789abcdef" }
@@ -148,7 +149,9 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
             logo_url: brand.logo_url, customized: true }
         : branding,
       preview: params.has("preview"),
-      visit: mockVisit,
+      // &visit=later — мастер «отметит» через 6 секунд после открытия (проверка, что игра откроется сама).
+      visit: mockVisit && params.get("visit") === "later" && Date.now() - OPENED_AT > 6000
+        ? { ...mockVisit, has_credit: true } : mockVisit,
       staff: !params.has("staff") ? null
         : params.get("staff") === "owner" ? { role: "superadmin", title: "суперадмин" } : { role: "admin", title: "админ" },
     };

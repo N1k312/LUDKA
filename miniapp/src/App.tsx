@@ -38,6 +38,8 @@ const params = new URLSearchParams(window.location.search);
 const TABS: Tab[] = ["games", "prizes", "rules", "qr", "more", "admin"];
 const initialTab: Tab = TABS.find((t) => t === params.get("tab")) ?? "games";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const VISIT_POLL_MS = 3000;
+const WAIT_POLL_MS = 15 * 60 * 1000;
 export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -85,6 +87,26 @@ export function App() {
       window.clearTimeout(timer);
     };
   }, [load]);
+
+  // Игра после визита/покупки: пока у гостя нет попытки и приложение на экране, раз в несколько секунд
+  // спрашиваем сервер — мастер или бариста отметил, и игра открывается сама, без «свернуть-открыть».
+  // Не дольше WAIT_POLL_MS подряд: забытое открытое приложение не нагружает сервер (вернулись в него — /me перечитается).
+  const locked = me ? visitLocked(me) : false;
+  useEffect(() => {
+    if (!locked) return;
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible" || playing.current) return;
+      if (Date.now() - started > WAIT_POLL_MS) return window.clearInterval(timer);
+      api.me().then((fresh) => {
+        if (visitLocked(fresh)) return;
+        haptic.notify("success");
+        setMe(fresh);
+        setTab((t) => (t === "qr" ? "games" : t)); // гость показывал QR — сразу к играм
+      }, () => { /* нет связи — попробуем в следующий раз */ });
+    }, VISIT_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [locked]);
 
   // Системная кнопка «Назад»: из игры — в лобби, с других вкладок — к играм.
   useEffect(() => {

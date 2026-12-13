@@ -6,7 +6,7 @@
 
 | Файл | Что |
 | --- | --- |
-| `src/App.tsx` | экраны: регистрация, лобби игр, экран игры, выигрыш, призы, правила; MainButton/BackButton; акцент клуба |
+| `src/App.tsx` | экраны: регистрация, лобби игр, экран игры, выигрыш, призы, правила; MainButton/BackButton; акцент клуба; пока гость ждёт отметки визита — опрос `/me` раз в 3 с (`VISIT_POLL_MS`) |
 | `src/Wheel.tsx` | колесо на SVG: цвет сектора = редкость, вращение в покое, докрутка до сектора от сервера; в «Минимализме» — приглушённые цвета (`MUTED_FILL`), огоньки, щелчки стрелки, мигание выигрыша |
 | `src/Cups.tsx` | «Стаканчики»: 6 штук без перемешивания, поднимается выбранный, потом остальные (`layout` с сервера) |
 | `src/CaseGame.tsx` | «Кейс»: лента призов докручивается до выигрыша; остальные предметы — для вида |
@@ -27,7 +27,7 @@
 
 ## Проверка в браузере без Telegram
 
-`npm run dev`, затем `http://127.0.0.1:5173/app/?mock`. Варианты: `?mock=unregistered`, `=unavailable`, `=cooldown`, `=slow`, `=offline`; оформление клуба: `&brand=neon|sunset|ocean|forest|gold` и `&logo`; своё оформление: `&custom`, `&custom=color`, `&font=russo|play|unbounded`; `&preview` — предпросмотр; тип заведения: `&kind=coffee|barber` (вид «Минимализм»; барбершоп — экран «после визита», `&visit=credit` — попытка есть), вид принудительно — `&style=minimal|tiles`; вкладка: `&tab=prizes`; сотрудник — `&staff` (вкладка «Админ», `&tab=admin`; `&staff=owner` — суперадмин со всеми разделами), «Ещё» — `&tab=more`; пульт — `?mock&platform&staff=owner`. В браузерном превью панель может быть скрыта — анимации там идут медленно, скриншоты запаздывают; надёжнее `get_page_text`.
+`npm run dev`, затем `http://127.0.0.1:5173/app/?mock`. Варианты: `?mock=unregistered`, `=unavailable`, `=cooldown`, `=slow`, `=offline`; оформление клуба: `&brand=neon|sunset|ocean|forest|gold` и `&logo`; своё оформление: `&custom`, `&custom=color`, `&font=russo|play|unbounded`; `&preview` — предпросмотр; тип заведения: `&kind=coffee|barber` (вид «Минимализм»; барбершоп — экран «после визита», `&visit=credit` — попытка есть, `&visit=later` — мастер «отметит» через 6 секунд), вид принудительно — `&style=minimal|tiles`; вкладка: `&tab=prizes`; сотрудник — `&staff` (вкладка «Админ», `&tab=admin`; `&staff=owner` — суперадмин со всеми разделами), «Ещё» — `&tab=more`; пульт — `?mock&platform&staff=owner`. В браузерном превью панель может быть скрыта — анимации там идут медленно, скриншоты запаздывают; надёжнее `get_page_text`.
 
 ## Правила
 
