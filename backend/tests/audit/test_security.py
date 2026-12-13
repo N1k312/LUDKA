@@ -232,7 +232,7 @@ async def test_s07_html_in_names_is_escaped(session, telegram, client):
     sent += await bot.send(message_update("GG-7K3M9Q", user_id=ADMIN))
 
     for m in sent:
-        for raw in ("<i>Клуб</i>", "<b>Приз</b>", "<a href", "<b>Аня</b>"):
+        for raw in ("<i>Клуб</i>", "<b>Приз</b>", "<a href='x'", "<b>Аня</b>"):  # свою ссылку на политику бот ставит сам
             assert raw not in m.text, f"неэкранированный HTML {raw!r} в: {m.text[:80]}"
     assert any("&lt;i&gt;Клуб&lt;/i&gt; &amp; Co" in m.text for m in sent)
 

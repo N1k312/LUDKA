@@ -387,6 +387,15 @@ function RulesPage({ card, onBack, onSaved }: { card: PlatformCard; onBack: () =
         <textarea className="input textarea" value={text} onChange={(e) => setText(e.target.value)} rows={12}
           maxLength={card.rules_max} placeholder="Организатор, кто участвует, как выдаются призы, сроки…" />
         <p className="muted">{text.length} из {card.rules_max}. Гости видят правила в приложении и по /rules.</p>
+        {card.rules_template && text !== card.rules_template && (
+          <button type="button" className="button button-secondary" disabled={busy}
+            onClick={() => {
+              if (text.trim() && !window.confirm("Заменить текст правил шаблоном?")) return;
+              setText(card.rules_template!.slice(0, card.rules_max));
+            }}>
+            {text.trim() ? "Заменить шаблоном" : "Вставить шаблон"}
+          </button>
+        )}
         {error && <p className="error-text">{error}</p>}
         <button className="button" type="submit" disabled={busy || !text.trim() || text === card.rules}>Сохранить</button>
       </form>

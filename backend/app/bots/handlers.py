@@ -35,6 +35,7 @@ from app.models import Club, Guest, StaffRole
 from app.services import invites
 from app.services.staff import Person, StaffError
 from app.services.business import after_visit, club_login, profile_of
+from app.services.legal import policy_url
 from app.services.forget import forget_guest, privacy_sections
 from app.services.guests import (
     PhoneTakenError,
@@ -133,6 +134,7 @@ def privacy_text(club: Club) -> str:
     """Как обрабатываются данные гостя — /privacy (тот же текст — в Mini App, «Мои данные»)."""
     parts = [f"<b>Ваши данные</b> · {html.quote(club.name)}"]
     parts += [f"<b>{title}.</b> {html.quote(text)}" for title, text in privacy_sections(club, "Команда /forget")]
+    parts.append(f'<a href="{html.quote(policy_url())}">Политика обработки данных</a>')
     return "\n\n".join(parts)
 
 

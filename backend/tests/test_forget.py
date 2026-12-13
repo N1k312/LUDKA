@@ -52,6 +52,7 @@ async def test_privacy_explains_data(bot_a):
     [reply] = await bot_a.send(message_update("/privacy"))
     assert "Ваши данные" in reply.text and "Клуб А" in reply.text
     assert "последние 4 цифры" in reply.text and "/forget" in reply.text
+    assert "24 месяца" in reply.text and '/api/legal/privacy">Политика обработки данных</a>' in reply.text
 
 
 async def test_forget_asks_before_deleting(session, bot_a):

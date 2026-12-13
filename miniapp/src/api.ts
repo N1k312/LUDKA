@@ -114,6 +114,7 @@ export interface Me {
 export interface Privacy {
   club: string;
   sections: { title: string; text: string }[];
+  policy_url?: string;  // публичная политика обработки данных (/api/legal/privacy)
 }
 
 // --- Админ-панель (касса) ----------------------------------------------------------------
@@ -453,6 +454,7 @@ export interface PlatformCard {
   admins: number;
   rules: string | null;
   rules_max: number;
+  rules_template?: string;  // шаблон правил под тип заведения (services/legal.py)
   /** Карточка заведения для гостя заполнена. */
   info?: boolean;
   warnings: string[];

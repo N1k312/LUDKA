@@ -40,6 +40,7 @@ from app.platform_bot.handlers import (
 from app.routes.miniapp import api_error
 from app.routes.platform_auth import platform_user
 from app.platform_bot.setup import platform_bot
+from app.services.legal import rules_template
 from app.services import clubs, launch, poster, stats, subscription
 from app.services.business import PROFILES, BusinessType, after_visit, business_type, profile_of, visit_words
 from app.services.qr import start_link
@@ -154,6 +155,7 @@ async def card(db: AsyncSession, club: Club) -> dict:
         "admins": len(s["admins"]),
         "rules": club.rules_text,
         "rules_max": RULES_MAX_LENGTH,
+        "rules_template": rules_template(club),
         "info": bool(club.info),
         "warnings": warnings,
         # Пока не всё сделано — список шагов, потом null (блок в карточке пропадает).

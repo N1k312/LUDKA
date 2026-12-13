@@ -120,6 +120,11 @@ function PrivacyView({ onBack }: { onBack: () => void }) {
           <p className="rules-text">{s.text}</p>
         </section>
       ))}
+      {data?.policy_url && (
+        <button className="button button-secondary" onClick={() => { haptic.impact("light"); openExternal(data.policy_url!); }}>
+          Политика обработки данных
+        </button>
+      )}
     </article>
   );
 }

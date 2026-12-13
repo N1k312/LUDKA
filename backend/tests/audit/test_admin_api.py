@@ -178,6 +178,7 @@ async def test_privacy_and_forget_from_miniapp(session, telegram, client):
     p = (await client.get("/api/privacy", headers=a(GUEST))).json()
     titles = [s["title"] for s in p["sections"]]
     assert "Кто видит" in titles and "Удалить мои данные" in p["sections"][-1]["text"]
+    assert p["policy_url"].endswith("/api/legal/privacy")
 
     assert (await client.post("/api/forget", headers=a(GUEST))).json() == {"deleted": True}
     session.expunge_all()

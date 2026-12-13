@@ -92,6 +92,7 @@ async def test_card_kind_rules_access(session, telegram, client, platform_on):
     await session.flush()
     c = (await client.get(f"/api/platform/clubs/{club.id}", headers=p())).json()
     assert c["bot"] and c["link"].startswith("https://t.me/") and c["owner"] == "Супер"
+    assert "Организатор акции — А" in c["rules_template"] and len(c["rules_template"]) <= c["rules_max"]
 
     assert (await client.post(f"/api/platform/clubs/{club.id}/kind", headers=p(), json={"kind": "barber"})).json()["after_visit"]
     r = await client.put(f"/api/platform/clubs/{club.id}/rules", headers=p(), json={"text": "<b>Новые</b> правила"})

@@ -46,6 +46,14 @@ class Settings(BaseSettings):
     def owner_ids(self) -> set[int]:
         return {int(x) for x in self.platform_owner_ids.replace(" ", "").split(",") if x}
 
+    # Персональные данные (закон РК № 94-V): гость без активности дольше этого срока удаляется
+    # (services/retention.py, раз в сутки). 730 дней — 24 месяца, решение владельца 2026-12-13.
+    guest_retention_days: int = 730
+    # Оператор персональных данных для публичной политики (/api/legal/privacy): ФИО или ИП/ТОО и контакт
+    # для обращений гостей (e-mail или Telegram). Пусто — в политике «оператор платформы» без имени.
+    operator_name: str = ""
+    operator_contact: str = ""
+
     # Сколько секунд initData из Mini App считается свежим.
     init_data_max_age_seconds: int = 24 * 3600
 

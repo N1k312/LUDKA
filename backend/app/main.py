@@ -14,10 +14,11 @@ from app.bots.registry import registry
 from app.db import SessionLocal, engine, get_session
 from app.logging_setup import install_redaction, setup_logging
 from app.platform_bot.setup import configure_platform_bot
-from app.routes import miniapp, platform, platform_api, staff_api, telegram
+from app.routes import legal, miniapp, platform, platform_api, staff_api, telegram
 from app.config import get_settings
 from app.services.subscription import refresh_statuses
 from app.bots.notify import send_payment_reminders
+from app.services.retention import delete_inactive_guests
 from app.services.tunnel import watch_tunnel
 
 setup_logging()
@@ -25,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 
 SUBSCRIPTION_CHECK_SECONDS = 600
+RETENTION_CHECK_SECONDS = 24 * 3600
+RETENTION_FIRST_DELAY_SECONDS = 300  # не в момент запуска: сначала боты и туннель
 
 
 async def watch_subscriptions() -> None:
@@ -40,10 +43,22 @@ async def watch_subscriptions() -> None:
         await asyncio.sleep(SUBSCRIPTION_CHECK_SECONDS)
 
 
+async def watch_retention() -> None:
+    """Раз в сутки: удаление гостей без активности дольше срока хранения (services/retention.py)."""
+    await asyncio.sleep(RETENTION_FIRST_DELAY_SECONDS)
+    while True:
+        try:
+            async with SessionLocal() as db:
+                await delete_inactive_guests(db)
+        except Exception:
+            logger.exception("Не удалось удалить неактивных гостей")
+        await asyncio.sleep(RETENTION_CHECK_SECONDS)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     install_redaction()  # на случай, если uvicorn пересоздал обработчики
-    tasks = [asyncio.create_task(watch_subscriptions())]
+    tasks = [asyncio.create_task(watch_subscriptions()), asyncio.create_task(watch_retention())]
     if get_settings().tunnel_metrics_url:
         # Адрес туннеля неизвестен до первого опроса: боты (и бот платформы) настроятся в нём.
         tasks.append(asyncio.create_task(watch_tunnel(SessionLocal)))
@@ -64,6 +79,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Club Loyalty Games", lifespan=lifespan)
 app.include_router(platform.router)  # /tg/platform — раньше /tg/{bot_id}
 app.include_router(telegram.router)
+app.include_router(legal.router)  # /api/legal/privacy — публичная, раньше /api/*
 app.include_router(miniapp.router)
 app.include_router(staff_api.router)
 app.include_router(platform_api.router)

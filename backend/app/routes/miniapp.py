@@ -27,6 +27,7 @@ from app.db import get_session
 from app.models import MAX_BIGINT, BotStatus, Club, ClubBot, GameType, Guest, PrizeCode, PrizeOption
 from app.services.codes import code_status
 from app.services.forget import forget_guest, privacy_sections
+from app.services.legal import policy_url
 from app.services import branding, business, clubs, custom_branding, venue, visits
 from app.services.guests import accept_consent, can_play, get_or_create_guest, is_registered, set_login
 from app.services.prizes import image_url, rarity
@@ -309,7 +310,8 @@ async def rules(ctx: Context) -> dict:
 async def privacy(ctx: Context) -> dict:
     """«Мои данные»: тот же текст, что у /privacy в боте."""
     sections = privacy_sections(ctx.club, "Кнопка «Удалить мои данные» ниже или команда /forget в боте")
-    return {"club": ctx.club.name, "sections": [{"title": t, "text": x} for t, x in sections]}
+    return {"club": ctx.club.name, "sections": [{"title": t, "text": x} for t, x in sections],
+            "policy_url": policy_url()}
 
 
 @router.post("/forget")

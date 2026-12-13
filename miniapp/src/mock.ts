@@ -201,6 +201,7 @@ export async function mockFetch<T>(method: string, path: string, body?: unknown)
         { title: "Какие данные", text: "Номер телефона, имя и имя пользователя Telegram, Telegram ID, игры, призы и промокоды." },
         { title: "Как удалить", text: "Кнопка «Удалить мои данные» ниже: номер, игры, призы и промокоды удаляются сразу." },
       ],
+      policy_url: "https://example.com/api/legal/privacy",
     } as T;
   }
   if (key === "POST /login") {
@@ -252,7 +253,8 @@ function pCard(c: (typeof pClubs)[number]) {
     mark: c.disabled ? "off" : c.mark, disabled: c.disabled, games: ["Колесо", "Кейс"], prizes: 6,
     limit: c.kind === "barber" ? "после визита" : c.kind === "coffee" ? "после покупки" : "раз в 7 дн.",
     period: { plays: 128, redeemed: 41, visits: c.kind === "club" ? 0 : 37, visits_label: c.kind === "coffee" ? "покупок" : "визитов" },
-    owner: c.owner, admins: 2, rules: c.rules, rules_max: 3500, warnings,
+    owner: c.owner, admins: 2, rules: c.rules, rules_max: 3500,
+    rules_template: "1. Организатор акции — " + c.name + ". Организатор отвечает за выдачу призов.\n2. Участие бесплатное.\n3. Приз не обменивается на деньги.", warnings,
     launch: steps.every((x) => x.done) ? null : steps,
   };
 }
